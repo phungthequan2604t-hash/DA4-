@@ -1,0 +1,80 @@
+const userMenu = [
+  {
+    name: "Trang chủ",
+    path: "/home",
+    icon: "ri-home-4-line",
+  },
+  {
+    name: "Khảo sát nhu cầu",
+    path: "/survey",
+    icon: "ri-compass-3-line",
+  },
+  {
+    name: "Tìm gia sư & Đặt lịch",
+    path: "/book-appointment",
+    icon: "ri-search-eye-line",
+  },
+  {
+    name: "Lịch hẹn của tôi",
+    path: "/user-appointments",
+    icon: "ri-calendar-check-line",
+  },
+  {
+    name: "Hồ sơ cá nhân",
+    path: "/profile",
+    icon: "ri-user-settings-line",
+  },
+];
+
+const teacherMenu = [
+  {
+    name: "Tổng quan giảng viên",
+    path: "/teacher/dashboard",
+    icon: "ri-dashboard-3-line",
+  },
+  {
+    name: "Quản lý lịch hẹn",
+    path: "/teacher/appointments",
+    icon: "ri-calendar-event-line",
+  },
+  {
+    name: "Hồ sơ & Lịch rảnh",
+    path: "/teacher/profile",
+    icon: "ri-user-settings-line",
+  },
+  {
+    name: "Tag giảng dạy",
+    path: "/teacher/tags",
+    icon: "ri-price-tag-3-line",
+  },
+];
+
+const adminMenu = [
+  {
+    name: "Tổng quan hệ thống",
+    path: "/admin/dashboard",
+    icon: "ri-bar-chart-box-line",
+  },
+  {
+    name: "Quản lý sinh viên",
+    path: "/admin/students",
+    icon: "ri-graduation-cap-line",
+  },
+  {
+    name: "Quản lý gia sư",
+    path: "/admin/teachers",
+    icon: "ri-user-star-line",
+  },
+  {
+    name: "Quản lý lịch hẹn",
+    path: "/admin/appointments",
+    icon: "ri-calendar-todo-line",
+  },
+  {
+    name: "Quản lý Tag & Môn học",
+    path: "/admin/tags",
+    icon: "ri-price-tag-3-line",
+  },
+];
+
+export { userMenu, teacherMenu, adminMenu };
