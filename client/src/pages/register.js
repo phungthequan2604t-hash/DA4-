@@ -40,6 +40,7 @@ function Register() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [role, setRole] = useState("student");
   const [speciality, setSpeciality] = useState("");
   const [isLoading, setIsLoading] = useState(false);
@@ -54,12 +55,18 @@ function Register() {
   const navigate = useNavigate();
   const handleSubmit = async (event) => {
     event.preventDefault();
-    if (!name.trim() || !email.trim() || !password) {
-      toast.error("Vui lòng nhập đầy đủ họ tên, email và mật khẩu");
+    if (!name.trim() || !email.trim() || !password || !confirmPassword) {
+      toast.error("Vui lòng nhập đầy đủ họ tên, email và mật khẩu", {
+        id: "register-error",
+      });
+      return;
+    }
+    if (password !== confirmPassword) {
+      toast.error("Mật khẩu xác nhận không khớp", { id: "register-error" });
       return;
     }
     if (!role) {
-      toast.error("Vui lòng chọn vai trò");
+      toast.error("Vui lòng chọn vai trò", { id: "register-error" });
       return;
     }
 
@@ -69,6 +76,7 @@ function Register() {
         name: name.trim(),
         email: email.trim(),
         password,
+        confirmPassword,
         role,
         ...(role === "teacher" && speciality.trim()
           ? { speciality: speciality.trim() }
@@ -79,14 +87,35 @@ function Register() {
         body: JSON.stringify(payload),
       });
       if (responseData.success) {
-        toast.success("Đăng ký tài khoản thành công");
-        toast("Đang chuyển đến trang đăng nhập");
-        navigate("/login");
+        const verificationData = responseData.data || {};
+        sessionStorage.setItem("pendingVerificationEmail", verificationData.email || email.trim());
+        if (verificationData.expiresAt) {
+          sessionStorage.setItem("emailVerificationExpiresAt", verificationData.expiresAt);
+        }
+        if (verificationData.resendAvailableAt) {
+          sessionStorage.setItem("emailVerificationResendAvailableAt", verificationData.resendAvailableAt);
+        }
+        toast.success(responseData.message || "Mã xác thực đã được gửi đến email của bạn.", {
+          id: "register-success",
+        });
+        navigate("/verify-email", {
+          replace: true,
+          state: {
+            email: verificationData.email || email.trim(),
+            expiresAt: verificationData.expiresAt,
+            resendAvailableAt: verificationData.resendAvailableAt,
+            otpCode: verificationData.otpCode,
+          },
+        });
       } else {
-        toast.error(thongBaoTiengViet(responseData.message));
+        toast.error(thongBaoTiengViet(responseData.message), {
+          id: "register-error",
+        });
       }
     } catch (error) {
-      toast.error("Không thể kết nối đến máy chủ (cổng 5000). Vui lòng kiểm tra backend.");
+      toast.error("Không thể kết nối đến máy chủ (cổng 5000). Vui lòng kiểm tra backend.", {
+        id: "register-error",
+      });
     } finally {
       setIsLoading(false);
     }
@@ -130,6 +159,7 @@ function Register() {
               id="email"
               label="Địa chỉ email"
               name="email"
+              type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               autoComplete="email"
@@ -145,6 +175,18 @@ function Register() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               autoComplete="current-password"
+            />
+            <TextField
+              margin="dense"
+              required
+              fullWidth
+              name="confirmPassword"
+              label="Xác nhận mật khẩu"
+              type="password"
+              id="confirmPassword"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              autoComplete="new-password"
             />
 
             <InputLabel id="role-select-label" required className="mt-3">

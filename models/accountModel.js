@@ -60,6 +60,10 @@ const accountSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    emailVerificationLastSentAt: {
+      type: Date,
+      default: null,
+    },
     emailVerificationAttempts: {
       type: Number,
       default: 0,

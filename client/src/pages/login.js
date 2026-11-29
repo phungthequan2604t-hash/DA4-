@@ -5,6 +5,7 @@ import Avatar from "@mui/material/Avatar";
 import Button from "@mui/material/Button";
 import CssBaseline from "@mui/material/CssBaseline";
 import TextField from "@mui/material/TextField";
+import Alert from "@mui/material/Alert";
 import Select from "@material-ui/core/Select";
 import MenuItem from "@material-ui/core/MenuItem";
 import InputLabel from "@material-ui/core/InputLabel";
@@ -15,10 +16,10 @@ import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
 import Typography from "@mui/material/Typography";
 import Container from "@mui/material/Container";
 import { createTheme, ThemeProvider } from "@mui/material/styles";
-import { useNavigate, Link as RouterLink } from "react-router-dom";
+import { useNavigate, useLocation, Link as RouterLink } from "react-router-dom";
 import { useDispatch } from "react-redux";
 import toast from "react-hot-toast";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { setUser } from "../redux/userSlice";
 
 function Copyright(props) {
@@ -37,10 +38,13 @@ function Copyright(props) {
 const defaultTheme = createTheme();
 
 function Login() {
-  const [email, setEmail] = useState("");
+  const location = useLocation();
+  const [email, setEmail] = useState(location.state?.email || "");
   const [isLoading, setIsLoading] = useState(false);
   const [isValid, setIsValid] = useState(true);
   const [role, setRole] = useState("");
+  const [verificationEmail, setVerificationEmail] = useState("");
+  const [isResending, setIsResending] = useState(false);
 
   const navigate = useNavigate();
   const dispatch = useDispatch();
@@ -54,6 +58,9 @@ function Login() {
   const handleEmailChange = (event) => {
     const newEmail = event.target.value;
     setEmail(newEmail);
+    if (newEmail.trim().toLowerCase() !== verificationEmail.toLowerCase()) {
+      setVerificationEmail("");
+    }
     setIsValid(validateEmail(newEmail));
   };
 
@@ -62,7 +69,7 @@ function Login() {
     const formData = new FormData(event.currentTarget);
     const data = Object.fromEntries(formData.entries());
     if (!data.role) {
-      toast.error("Vui lòng chọn vai trò");
+      toast.error("Vui lòng chọn vai trò", { id: "login-error" });
       return;
     }
 
@@ -75,23 +82,77 @@ function Login() {
       if (responseData.success && responseData.data?.token) {
         localStorage.setItem("token", responseData.data.token);
         dispatch(setUser(null));
-        toast.success("Đăng nhập thành công");
+        toast.dismiss("login-error");
+        toast.success("Đăng nhập thành công", { id: "login-success" });
         navigate(data.role === "teacher" ? "/teacher/dashboard" : "/home", {
           replace: true,
         });
+      } else if (responseData.requiresEmailVerification) {
+        const targetEmail = responseData.email || data.email;
+        const details = responseData.data || null;
+        setVerificationEmail(targetEmail);
+        sessionStorage.setItem("pendingVerificationEmail", targetEmail);
+        if (details?.expiresAt) {
+          sessionStorage.setItem("emailVerificationExpiresAt", details.expiresAt);
+        }
+        if (details?.resendAvailableAt) {
+          sessionStorage.setItem(
+            "emailVerificationResendAvailableAt",
+            details.resendAvailableAt
+          );
+        }
+        toast.dismiss("login-error");
       } else {
-        toast.error(thongBaoTiengViet(responseData.message));
+        toast.error(thongBaoTiengViet(responseData.message), {
+          id: "login-error",
+        });
       }
     } catch (error) {
-      toast.error("Không thể kết nối máy chủ");
+      toast.error("Không thể kết nối máy chủ", { id: "login-error" });
     } finally {
       setIsLoading(false);
     }
   };
 
-  useEffect(() => {
-    setIsLoading(false);
-  }, []);
+  const handleResendVerification = async () => {
+    if (!verificationEmail || isResending) return;
+    setIsResending(true);
+    try {
+      const responseData = await apiRequest("/api/v1/user/resend-verification", {
+        method: "POST",
+        body: JSON.stringify({ email: verificationEmail }),
+      });
+      if (!responseData.success) {
+        toast.error(thongBaoTiengViet(responseData.message), {
+          id: "login-error",
+        });
+        return;
+      }
+
+      const details = responseData.data || {};
+      if (details.expiresAt) {
+        sessionStorage.setItem("emailVerificationExpiresAt", details.expiresAt);
+      }
+      if (details.resendAvailableAt) {
+        sessionStorage.setItem(
+          "emailVerificationResendAvailableAt",
+          details.resendAvailableAt
+        );
+      }
+      toast.success(responseData.message, { id: "login-success" });
+      navigate("/verify-email", {
+        state: {
+          email: verificationEmail,
+          expiresAt: details.expiresAt,
+          resendAvailableAt: details.resendAvailableAt,
+        },
+      });
+    } catch (error) {
+      toast.error("Không thể kết nối máy chủ", { id: "login-error" });
+    } finally {
+      setIsResending(false);
+    }
+  };
 
   return (
     <ThemeProvider theme={defaultTheme}>
@@ -111,6 +172,25 @@ function Login() {
           <Typography component="h1" variant="h5">
             Đăng nhập
           </Typography>
+          {verificationEmail && (
+            <Alert
+              severity="warning"
+              sx={{ mt: 2, width: "100%", alignItems: "center" }}
+              action={
+                <Button
+                  color="inherit"
+                  size="small"
+                  onClick={handleResendVerification}
+                  disabled={isResending}
+                >
+                  {isResending ? "Đang gửi..." : "Gửi lại mã"}
+                </Button>
+              }
+            >
+              Tài khoản chưa xác thực email. Hãy gửi mã đến{" "}
+              <strong>{verificationEmail}</strong> để tiếp tục.
+            </Alert>
+          )}
           <Box component="form" onSubmit={handleSubmit} noValidate sx={{ mt: 1 }}>
             <TextField
               margin="normal"
@@ -119,6 +199,7 @@ function Login() {
               id="email"
               label="Địa chỉ email"
               name="email"
+              type="email"
               value={email}
               autoComplete="email"
               autoFocus

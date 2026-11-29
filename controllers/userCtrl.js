@@ -12,9 +12,15 @@ const { scoreTeacherForStudent, normalizeText } = require("../utils/matching.js"
 const {
   hashToken,
   generateOtpCode,
+  hashOtp,
+  verifyOtp,
   generateResetToken,
 } = require("../utils/emailToken.js");
 const { saveBase64Upload } = require("../utils/upload.js");
+const { sendVerificationEmail } = require("../utils/emailService.js");
+
+const EMAIL_VERIFICATION_TTL_MS = 5 * 60 * 1000;
+const EMAIL_VERIFICATION_RESEND_COOLDOWN_MS = 60 * 1000;
 
 const DAY_NAMES_VI = [
   "Chủ nhật",
@@ -68,6 +74,9 @@ function signAuthToken({ profileId, accountId, role, roles, tokenVersion }) {
 }
 
 const registerController = async (req, res) => {
+  let createdAccountId = null;
+  let createdProfileModel = null;
+  let createdProfileId = null;
   try {
     const email = String(req.body.email || "").trim().toLowerCase();
     const password = String(req.body.password || "");
@@ -83,9 +92,16 @@ const registerController = async (req, res) => {
       });
     }
 
-    if (!email || !password || !name) {
+    if (!email || !password || !name || !confirmPassword) {
       return res.status(400).send({
-        message: "Vui lòng nhập đầy đủ họ tên, email và mật khẩu",
+        message: "Vui lòng nhập đầy đủ họ tên, email, mật khẩu và xác nhận mật khẩu",
+        success: false,
+      });
+    }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).send({
+        message: "Vui lòng nhập địa chỉ email hợp lệ",
         success: false,
       });
     }
@@ -97,7 +113,7 @@ const registerController = async (req, res) => {
       });
     }
 
-    if (confirmPassword !== undefined && password !== String(confirmPassword)) {
+    if (password !== String(confirmPassword)) {
       return res.status(400).send({
         message: "Mật khẩu xác nhận không khớp",
         success: false,
@@ -105,11 +121,107 @@ const registerController = async (req, res) => {
     }
 
     const [existAcc, existStudent, existTeacher, existAdmin] = await Promise.all([
-      Account.findOne({ email }).lean(),
-      Student.findOne({ email }).lean(),
-      Teacher.findOne({ email }).lean(),
-      Admin.findOne({ email }).lean(),
+      Account.findOne({ email }),
+      Student.findOne({ email }),
+      Teacher.findOne({ email }),
+      Admin.findOne({ email }),
     ]);
+
+    // Nếu tài khoản tồn tại nhưng chưa từng xác thực email (ví dụ lần trước gửi email bị lỗi)
+    if (existAcc && !existAcc.isEmailVerified) {
+      // Cho phép cập nhật mật khẩu, vai trò và gửi lại OTP thay vì chặn người dùng
+      const salt = await bcrypt.genSalt(10);
+      const hashedPassword = await bcrypt.hash(password, salt);
+      const otpCode = generateOtpCode();
+      const otpHash = hashOtp(otpCode);
+      const now = new Date();
+      const otpExpires = new Date(now.getTime() + EMAIL_VERIFICATION_TTL_MS);
+
+      existAcc.name = name;
+      existAcc.password = hashedPassword;
+      existAcc.phone = phone;
+      existAcc.roles = [role];
+      existAcc.activeRole = role;
+      existAcc.emailVerificationCodeHash = otpHash;
+      existAcc.emailVerificationExpires = otpExpires;
+      existAcc.emailVerificationLastSentAt = now;
+      existAcc.emailVerificationAttempts = 0;
+
+      if (role === "teacher") {
+        let teacher = await Teacher.findOne({ email });
+        if (!teacher) {
+          teacher = await Teacher.create({
+            name,
+            email,
+            phone,
+            password: hashedPassword,
+            role: "teacher",
+            accountId: existAcc._id,
+            isEmailVerified: false,
+            approvalStatus: "pending_email_verification",
+            speciality: req.body.speciality ? String(req.body.speciality).trim() : "",
+          });
+        } else {
+          teacher.name = name;
+          teacher.phone = phone;
+          teacher.password = hashedPassword;
+          teacher.speciality = req.body.speciality ? String(req.body.speciality).trim() : teacher.speciality;
+          await teacher.save();
+        }
+        existAcc.teacherProfileId = teacher._id;
+      } else {
+        let student = await Student.findOne({ email });
+        if (!student) {
+          student = await Student.create({
+            name,
+            email,
+            phone,
+            password: hashedPassword,
+            role: "student",
+            accountId: existAcc._id,
+            isEmailVerified: false,
+          });
+        } else {
+          student.name = name;
+          student.phone = phone;
+          student.password = hashedPassword;
+          await student.save();
+        }
+        existAcc.studentProfileId = student._id;
+      }
+
+      await existAcc.save();
+
+      let emailResult;
+      try {
+        emailResult = await sendVerificationEmail({ to: email, name, code: otpCode });
+      } catch (emailError) {
+        console.error("Verification email delivery failed:", emailError.message);
+        return res.status(503).send({
+          success: false,
+          message: emailError.code === "EMAIL_NOT_CONFIGURED"
+            ? "Chưa cấu hình tài khoản gửi email (EMAIL_USER/EMAIL_PASS) trong hệ thống."
+            : `Gửi email xác thực thất bại: ${emailError.message}`,
+        });
+      }
+
+      return res.status(200).send({
+        success: true,
+        message: emailResult?.devMode
+          ? `Mã OTP của bạn là: ${otpCode} (Chế độ phát triển)`
+          : "Mã xác thực đã được gửi đến email của bạn.",
+        data: {
+          email,
+          role,
+          requiresEmailVerification: true,
+          expiresAt: otpExpires.toISOString(),
+          resendAvailableAt: new Date(
+            now.getTime() + EMAIL_VERIFICATION_RESEND_COOLDOWN_MS
+          ).toISOString(),
+          otpCode: emailResult?.devMode ? otpCode : undefined,
+        },
+      });
+    }
 
     if (existAcc || existStudent || existTeacher || existAdmin) {
       let existingRoleLabel = "trên hệ thống";
@@ -132,8 +244,9 @@ const registerController = async (req, res) => {
     const salt = await bcrypt.genSalt(10);
     const hashedPassword = await bcrypt.hash(password, salt);
     const otpCode = generateOtpCode();
-    const otpHash = hashToken(otpCode);
-    const otpExpires = new Date(Date.now() + 15 * 60 * 1000);
+    const otpHash = hashOtp(otpCode);
+    const now = new Date();
+    const otpExpires = new Date(now.getTime() + EMAIL_VERIFICATION_TTL_MS);
 
     const account = await Account.create({
       name,
@@ -145,8 +258,10 @@ const registerController = async (req, res) => {
       isEmailVerified: false,
       emailVerificationCodeHash: otpHash,
       emailVerificationExpires: otpExpires,
+      emailVerificationLastSentAt: now,
       emailVerificationAttempts: 0,
     });
+    createdAccountId = account._id;
 
     if (role === "teacher") {
       const teacher = await Teacher.create({
@@ -160,6 +275,8 @@ const registerController = async (req, res) => {
         approvalStatus: "pending_email_verification",
         speciality: req.body.speciality ? String(req.body.speciality).trim() : "",
       });
+      createdProfileModel = Teacher;
+      createdProfileId = teacher._id;
       account.teacherProfileId = teacher._id;
     } else {
       const student = await Student.create({
@@ -171,26 +288,68 @@ const registerController = async (req, res) => {
         accountId: account._id,
         isEmailVerified: false,
       });
+      createdProfileModel = Student;
+      createdProfileId = student._id;
       account.studentProfileId = student._id;
     }
 
     await account.save();
+    let emailResult;
+    try {
+      emailResult = await sendVerificationEmail({ to: email, name, code: otpCode });
+    } catch (emailError) {
+      console.error("Verification email delivery failed:", emailError.message);
+      const deliveryError = new Error(
+        emailError.code === "EMAIL_NOT_CONFIGURED"
+          ? "Chưa cấu hình tài khoản gửi email (EMAIL_USER/EMAIL_PASS) trong file .env."
+          : `Gửi email xác thực thất bại: ${emailError.message}`
+      );
+      deliveryError.code = "EMAIL_DELIVERY_FAILED";
+      throw deliveryError;
+    }
 
     return res.status(201).send({
       success: true,
-      message: "Đăng ký thành công! Vui lòng nhập mã xác thực email để kích hoạt tài khoản.",
+      message: emailResult?.devMode
+        ? `Mã OTP của bạn là: ${otpCode} (Chế độ phát triển)`
+        : "Mã xác thực đã được gửi đến email của bạn.",
       data: {
         email,
         role,
         requiresEmailVerification: true,
-        ...(process.env.NODE_ENV !== "production" ? { devVerificationCode: otpCode } : {}),
+        expiresAt: otpExpires.toISOString(),
+        resendAvailableAt: new Date(
+          now.getTime() + EMAIL_VERIFICATION_RESEND_COOLDOWN_MS
+        ).toISOString(),
+        otpCode: emailResult?.devMode ? otpCode : undefined,
       },
     });
   } catch (error) {
+    if (createdAccountId) {
+      const cleanup = [
+        Account.deleteOne({ _id: createdAccountId }),
+        ...(createdProfileModel && createdProfileId
+          ? [createdProfileModel.deleteOne({ _id: createdProfileId })]
+          : []),
+      ];
+      const cleanupResults = await Promise.allSettled(cleanup);
+      cleanupResults.forEach((result) => {
+        if (result.status === "rejected") {
+          console.error("Registration rollback failed:", result.reason.message);
+        }
+      });
+    }
     if (error && error.code === 11000) {
       return res.status(409).send({
         success: false,
         message: "Email này đã được sử dụng trên hệ thống",
+      });
+    }
+    console.error("Registration failed:", error.message);
+    if (error && (error.code === "EMAIL_DELIVERY_FAILED" || error.message.includes("EMAIL_USER") || error.code === "EMAIL_NOT_CONFIGURED")) {
+      return res.status(503).send({
+        message: error.message || "Không thể gửi email xác thực lúc này. Vui lòng kiểm tra cấu hình email và thử lại.",
+        success: false,
       });
     }
     return res.status(500).send({ message: "Server error", success: false });
@@ -209,6 +368,13 @@ const verifyEmailController = async (req, res) => {
       });
     }
 
+    if (!/^\d{6}$/.test(code)) {
+      return res.status(400).send({
+        success: false,
+        message: "Mã xác thực phải gồm đúng 6 chữ số",
+      });
+    }
+
     const account = await Account.findOne({ email });
     if (!account) {
       return res.status(404).send({
@@ -218,8 +384,8 @@ const verifyEmailController = async (req, res) => {
     }
 
     if (account.isEmailVerified) {
-      return res.status(200).send({
-        success: true,
+      return res.status(409).send({
+        success: false,
         message: "Email này đã được xác thực trước đó. Bạn có thể đăng nhập ngay.",
       });
     }
@@ -242,29 +408,87 @@ const verifyEmailController = async (req, res) => {
     }
 
     if (account.emailVerificationAttempts >= 5) {
-      account.emailVerificationCodeHash = "";
-      account.emailVerificationExpires = null;
-      await account.save();
+      await Account.updateOne(
+        { _id: account._id, isEmailVerified: false },
+        {
+          $set: {
+            emailVerificationCodeHash: "",
+            emailVerificationExpires: null,
+          },
+        }
+      );
       return res.status(429).send({
         success: false,
-        message: "Bạn đã nhập sai mã quá 5 lần. Vui lòng gửi lại mã xác thực mới.",
+        message: "Bạn đã nhập sai mã 5 lần. Vui lòng gửi lại mã xác thực mới.",
       });
     }
 
-    if (hashToken(code) !== account.emailVerificationCodeHash) {
-      account.emailVerificationAttempts += 1;
-      await account.save();
+    if (!verifyOtp(code, account.emailVerificationCodeHash)) {
+      const attempt = await Account.findOneAndUpdate(
+        {
+          _id: account._id,
+          isEmailVerified: false,
+          $or: [
+            { emailVerificationAttempts: { $lt: 5 } },
+            { emailVerificationAttempts: { $exists: false } },
+          ],
+        },
+        { $inc: { emailVerificationAttempts: 1 } },
+        { new: true }
+      );
+      if (!attempt) {
+        return res.status(429).send({
+          success: false,
+          message: "Bạn đã nhập sai mã 5 lần. Vui lòng gửi lại mã xác thực mới.",
+        });
+      }
+      if (attempt.emailVerificationAttempts >= 5) {
+        await Account.updateOne(
+          { _id: account._id, isEmailVerified: false },
+          {
+            $set: {
+              emailVerificationCodeHash: "",
+              emailVerificationExpires: null,
+            },
+          }
+        );
+        return res.status(429).send({
+          success: false,
+          message: "Bạn đã nhập sai mã 5 lần. Vui lòng gửi lại mã xác thực mới.",
+        });
+      }
       return res.status(400).send({
         success: false,
         message: "Mã xác thực không chính xác",
       });
     }
 
-    account.isEmailVerified = true;
-    account.emailVerificationCodeHash = "";
-    account.emailVerificationExpires = null;
-    account.emailVerificationAttempts = 0;
-    await account.save();
+    const verificationResult = await Account.updateOne(
+      {
+        _id: account._id,
+        isEmailVerified: false,
+        emailVerificationCodeHash: account.emailVerificationCodeHash,
+        emailVerificationExpires: { $gt: new Date() },
+        $or: [
+          { emailVerificationAttempts: { $lt: 5 } },
+          { emailVerificationAttempts: { $exists: false } },
+        ],
+      },
+      {
+        $set: {
+          isEmailVerified: true,
+          emailVerificationCodeHash: "",
+          emailVerificationExpires: null,
+          emailVerificationAttempts: 0,
+        },
+      }
+    );
+    if (verificationResult.modifiedCount !== 1) {
+      return res.status(400).send({
+        success: false,
+        message: "Mã xác thực đã được sử dụng hoặc không còn hợp lệ. Vui lòng thử lại.",
+      });
+    }
 
     if (account.studentProfileId) {
       await Student.updateOne(
@@ -331,18 +555,84 @@ const resendVerificationController = async (req, res) => {
       });
     }
 
+    const now = new Date();
+    const resendCutoff = new Date(
+      now.getTime() - EMAIL_VERIFICATION_RESEND_COOLDOWN_MS
+    );
     const otpCode = generateOtpCode();
-    account.emailVerificationCodeHash = hashToken(otpCode);
-    account.emailVerificationExpires = new Date(Date.now() + 15 * 60 * 1000);
-    account.emailVerificationAttempts = 0;
-    await account.save();
+    const otpExpires = new Date(now.getTime() + EMAIL_VERIFICATION_TTL_MS);
+    const updatedAccount = await Account.findOneAndUpdate(
+      {
+        _id: account._id,
+        isEmailVerified: false,
+        $or: [
+          { emailVerificationLastSentAt: null },
+          { emailVerificationLastSentAt: { $lte: resendCutoff } },
+        ],
+      },
+      {
+        $set: {
+          emailVerificationCodeHash: hashOtp(otpCode),
+          emailVerificationExpires: otpExpires,
+          emailVerificationLastSentAt: now,
+          emailVerificationAttempts: 0,
+        },
+      },
+      { new: true }
+    );
+
+    if (!updatedAccount) {
+      const availableAt = account.emailVerificationLastSentAt
+        ? new Date(
+            account.emailVerificationLastSentAt.getTime() +
+              EMAIL_VERIFICATION_RESEND_COOLDOWN_MS
+          )
+        : now;
+      return res.status(429).send({
+        success: false,
+        message: "Vui lòng đợi trước khi yêu cầu gửi mã xác thực mới.",
+        data: { resendAvailableAt: availableAt.toISOString() },
+      });
+    }
+
+    let emailResult;
+    try {
+      emailResult = await sendVerificationEmail({
+        to: updatedAccount.email,
+        name: updatedAccount.name,
+        code: otpCode,
+      });
+    } catch (error) {
+      await Account.updateOne(
+        { _id: updatedAccount._id, emailVerificationCodeHash: hashOtp(otpCode) },
+        {
+          $set: {
+            emailVerificationCodeHash: "",
+            emailVerificationExpires: null,
+          },
+        }
+      );
+      console.error("Verification email delivery failed:", error.message);
+      return res.status(503).send({
+        success: false,
+        message: error.code === "EMAIL_NOT_CONFIGURED"
+          ? "Chưa cấu hình tài khoản gửi email (EMAIL_USER/EMAIL_PASS) trong file .env."
+          : `Gửi email xác thực thất bại: ${error.message}`,
+      });
+    }
 
     return res.status(200).send({
       success: true,
-      message: "Đã gửi lại mã xác thực email mới (hiệu lực 15 phút)",
+      message: emailResult?.devMode
+        ? `Mã OTP mới của bạn là: ${otpCode} (Chế độ phát triển)`
+        : "Đã gửi mã xác thực mới đến email của bạn. Mã có hiệu lực trong 5 phút.",
       data: {
-        email: account.email,
-        ...(process.env.NODE_ENV !== "production" ? { devVerificationCode: otpCode } : {}),
+        email: updatedAccount.email,
+        expiresAt: otpExpires.toISOString(),
+        resendAvailableAt: new Date(
+          now.getTime() + EMAIL_VERIFICATION_RESEND_COOLDOWN_MS
+        ).toISOString(),
+        otpCode: emailResult?.devMode ? otpCode : undefined,
       },
     });
   } catch (error) {
@@ -409,6 +699,17 @@ const loginController = async (req, res) => {
         requiresEmailVerification: true,
         email: account.email,
         message: "Tài khoản chưa xác thực email. Vui lòng nhập mã xác thực.",
+        data: {
+          expiresAt: account.emailVerificationExpires
+            ? account.emailVerificationExpires.toISOString()
+            : null,
+          resendAvailableAt: account.emailVerificationLastSentAt
+            ? new Date(
+                account.emailVerificationLastSentAt.getTime() +
+                  EMAIL_VERIFICATION_RESEND_COOLDOWN_MS
+              ).toISOString()
+            : null,
+        },
       });
     }
 

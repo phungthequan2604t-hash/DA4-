@@ -3,6 +3,7 @@ import React from "react";
 import { Toaster } from "react-hot-toast";
 import { Login } from "./pages/login.js";
 import { Register } from "./pages/register.js";
+import { VerifyEmail } from "./pages/verifyEmail.js";
 import { Home } from "./pages/home.js";
 import { ProtectedRoute } from "./components/ProtectedRoutes.js";
 import { PublicRoutes } from "./components/PublicRoutes.js";
@@ -181,6 +182,14 @@ function App() {
             element={
               <PublicRoutes>
                 <Login />
+              </PublicRoutes>
+            }
+          />
+          <Route
+            path="/verify-email"
+            element={
+              <PublicRoutes>
+                <VerifyEmail />
               </PublicRoutes>
             }
           />

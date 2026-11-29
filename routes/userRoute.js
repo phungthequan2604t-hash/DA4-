@@ -5,6 +5,8 @@ const studentAuth = require("../middlewares/studentauth.js");
 
 const {
   registerController,
+  verifyEmailController,
+  resendVerificationController,
   loginController,
   userInfoController,
   appointmentListController,
@@ -31,6 +33,8 @@ const {
 router.use(express.json());
 
 router.post("/register", registerController);
+router.post("/verify-email", verifyEmailController);
+router.post("/resend-verification", resendVerificationController);
 router.post("/login", loginController);
 router.get("/tags", getPublicTagsController);
 router.post("/get-user-info-by-id", authMiddleware, userInfoController);

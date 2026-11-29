@@ -1,6 +1,6 @@
 const express = require("express");
 const app = express();
-require("dotenv").config();
+require("dotenv").config({ path: require("path").join(__dirname, ".env") });
 const { connectDB } = require("./config/dbConfig");
 const userRouter = require("./routes/userRoute");
 const teacherRouter = require("./routes/teacherRoute");
