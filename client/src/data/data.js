@@ -1,4 +1,8 @@
 const userMenu = [
+{name:"Ví Cá & Nạp Cá",path:"/wallet",icon:"ri-wallet-3-line"},
+{name:"Diễn đàn",path:"/forum",icon:"ri-book-open-line"},
+{name:"Khóa học của tôi",path:"/my-courses",icon:"ri-book-open-line"},
+
   {
     name: "Trang chủ",
     path: "/home",
@@ -27,6 +31,9 @@ const userMenu = [
 ];
 
 const teacherMenu = [
+{name:"Ví thu nhập",path:"/teacher/wallet",icon:"ri-wallet-3-line"},
+{name:"Quản lý khóa học",path:"/teacher/courses",icon:"ri-book-open-line"},
+
   {
     name: "Tổng quan giảng viên",
     path: "/teacher/dashboard",
@@ -50,6 +57,9 @@ const teacherMenu = [
 ];
 
 const adminMenu = [
+{name:"Quản lý nạp Cá",path:"/admin/wallet",icon:"ri-wallet-3-line"},
+{name:"Xét duyệt khóa học",path:"/admin/courses",icon:"ri-book-open-line"},
+
   {
     name: "Tổng quan hệ thống",
     path: "/admin/dashboard",

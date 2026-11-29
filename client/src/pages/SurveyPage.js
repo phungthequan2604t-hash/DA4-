@@ -294,7 +294,7 @@ function SurveyPage() {
                 </div>
                 <div className="col-md-6">
                   <label className="form-label fw-semibold">
-                    Học phí tối đa mong muốn (VNĐ/buổi)
+                    Học phí tối đa mong muốn (VNĐ/tiết)
                   </label>
                   <input
                     type="number"
@@ -379,7 +379,7 @@ function SurveyPage() {
                         <div className="mt-2 d-flex justify-content-between align-items-center">
                           <small className="text-muted">
                             {tc.hourlyRate > 0
-                              ? `${Number(tc.hourlyRate).toLocaleString("vi-VN")} đ/buổi`
+                              ? `${Number(tc.hourlyRate).toLocaleString("vi-VN")} đ/tiết`
                               : "Thỏa thuận"}
                           </small>
                           <button

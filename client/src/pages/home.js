@@ -213,7 +213,7 @@ function Home() {
                         </div>
                         <div className="small text-muted mb-2">
                           {tc.hourlyRate > 0
-                            ? `${Number(tc.hourlyRate).toLocaleString("vi-VN")} đ/buổi`
+                            ? `${Number(tc.hourlyRate).toLocaleString("vi-VN")} đ/tiết`
                             : "Học phí: Thỏa thuận"}{" "}
                           • {hinhThucDayTiengViet(tc.teachingMode)}
                         </div>

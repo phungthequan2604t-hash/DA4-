@@ -5,16 +5,9 @@ import Layout from "../../components/Layout";
 import { apiRequest } from "../../utils/api";
 import { setUser } from "../../redux/userSlice";
 
-const DAYS_OF_WEEK = [
-  "Thứ 2",
-  "Thứ 3",
-  "Thứ 4",
-  "Thứ 5",
-  "Thứ 6",
-  "Thứ 7",
-  "Chủ nhật",
-];
-
+const periods=Array.from({length:15},(_,i)=>({id:i+1,start:`${String(i<5?7+i:i<10?13+i-5:18+i-10).padStart(2,'0')}:00`,end:`${String(i<5?7+i:i<10?13+i-5:18+i-10).padStart(2,'0')}:50`}));
+const today=()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).format(new Date());
+const dateLabel=d=>d?new Date(d+'T12:00:00').toLocaleDateString('vi-VN',{weekday:'long',day:'2-digit',month:'2-digit',year:'numeric'}):'';
 function TeacherProfile() {
   const dispatch = useDispatch();
   const [loading, setLoading] = useState(true);
@@ -34,13 +27,8 @@ function TeacherProfile() {
     availability: [],
   });
 
-  const [newSlot, setNewSlot] = useState({
-    dayOfWeek: "Thứ 2",
-    startTime: "09:00",
-    endTime: "11:30",
-    note: "",
-  });
-
+  const [newSlot,setNewSlot]=useState({date:today(),fromPeriod:1,toPeriod:5,room:'',note:''});
+  const changeSlot=(patch)=>{setNewSlot(p=>({...p,...patch}));};
   useEffect(() => {
     async function loadProfile() {
       setLoading(true);
@@ -70,19 +58,12 @@ function TeacherProfile() {
   }, []);
 
   const handleAddSlot = () => {
-    if (!newSlot.startTime || !newSlot.endTime) {
-      toast.error("Vui lòng chọn giờ bắt đầu và kết thúc");
-      return;
-    }
-    if (newSlot.startTime >= newSlot.endTime) {
-      toast.error("Giờ kết thúc phải lớn hơn giờ bắt đầu");
-      return;
-    }
+    if(form.availability.some(s=>s.date===newSlot.date&&s.fromPeriod<=newSlot.toPeriod&&s.toPeriod>=newSlot.fromPeriod))return toast.error('Trùng lịch gia sư');
     setForm((prev) => ({
       ...prev,
-      availability: [...prev.availability, { ...newSlot }],
+      availability: [...prev.availability, { ...newSlot, dayOfWeek:dateLabel(newSlot.date), startTime:periods[newSlot.fromPeriod-1].start,endTime:periods[newSlot.toPeriod-1].end }],
     }));
-    setNewSlot((prev) => ({ ...prev, note: "" }));
+    setNewSlot((prev) => ({ ...prev, note: "", room:"" }));
   };
 
   const handleRemoveSlot = (index) => {
@@ -236,7 +217,7 @@ function TeacherProfile() {
                   />
                 </div>
                 <div className="col-md-6">
-                  <label className="form-label fw-medium">Học phí dự kiến (VNĐ / buổi)</label>
+                  <label className="form-label fw-medium">Học phí dự kiến (Cá / tiết)</label>
                   <input
                     type="number"
                     min="0"
@@ -276,65 +257,13 @@ function TeacherProfile() {
               <div>
                 <h5 className="fw-bold mb-3">Quản lý lịch rảnh nhận lịch hẹn</h5>
                 <div className="row g-2 mb-3">
-                  <div className="col-12">
-                    <label className="form-label small text-muted mb-1">Ngày trong tuần</label>
-                    <select
-                      className="form-select"
-                      value={newSlot.dayOfWeek}
-                      onChange={(e) =>
-                        setNewSlot((p) => ({ ...p, dayOfWeek: e.target.value }))
-                      }
-                    >
-                      {DAYS_OF_WEEK.map((d) => (
-                        <option key={d} value={d}>
-                          {d}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="col-6">
-                    <label className="form-label small text-muted mb-1">Từ giờ</label>
-                    <input
-                      type="time"
-                      className="form-control"
-                      value={newSlot.startTime}
-                      onChange={(e) =>
-                        setNewSlot((p) => ({ ...p, startTime: e.target.value }))
-                      }
-                    />
-                  </div>
-                  <div className="col-6">
-                    <label className="form-label small text-muted mb-1">Đến giờ</label>
-                    <input
-                      type="time"
-                      className="form-control"
-                      value={newSlot.endTime}
-                      onChange={(e) =>
-                        setNewSlot((p) => ({ ...p, endTime: e.target.value }))
-                      }
-                    />
-                  </div>
-                  <div className="col-12">
-                    <input
-                      type="text"
-                      className="form-control"
-                      placeholder="Ghi chú (ví dụ: Phòng B204 hoặc Google Meet)"
-                      value={newSlot.note}
-                      onChange={(e) => setNewSlot((p) => ({ ...p, note: e.target.value }))}
-                    />
-                  </div>
-                  <div className="col-12">
-                    <button
-                      type="button"
-                      className="btn btn-outline-primary w-100"
-                      onClick={handleAddSlot}
-                    >
-                      <i className="ri-add-line me-1" />
-                      Thêm khung giờ rảnh
-                    </button>
-                  </div>
+                  <div className="col-12"><label>Ngày đăng ký lịch</label><input type="date" className="form-control" min={today()} value={newSlot.date} onChange={e=>changeSlot({date:e.target.value})}/><div className="text-primary mt-1">{dateLabel(newSlot.date)}</div></div>
+                  <div className="col-6"><label>Từ tiết</label><select className="form-select" value={newSlot.fromPeriod} onChange={e=>{const n=+e.target.value;changeSlot({fromPeriod:n,toPeriod:n});}}>{periods.map(p=><option key={p.id} value={p.id}>Tiết {p.id} ({p.start})</option>)}</select></div>
+                  <div className="col-6"><label>Đến tiết</label><select className="form-select" value={newSlot.toPeriod} onChange={e=>changeSlot({toPeriod:+e.target.value})}>{periods.filter(p=>p.id>=newSlot.fromPeriod&&Math.floor((p.id-1)/5)===Math.floor((newSlot.fromPeriod-1)/5)).map(p=><option key={p.id} value={p.id}>Tiết {p.id} ({p.end})</option>)}</select></div>
+                  <div className="col-12 bg-light rounded p-2">{periods[newSlot.fromPeriod-1].start} – {periods[newSlot.toPeriod-1].end} · {(newSlot.toPeriod-newSlot.fromPeriod+1)*50} phút học</div>
+                  <div className="col-12"><input className="form-control" placeholder="Ghi chú (không bắt buộc)" value={newSlot.note} onChange={e=>setNewSlot(p=>({...p,note:e.target.value}))}/></div>
+                  <div className="col-12"><button type="button" className="btn btn-outline-primary w-100"  onClick={handleAddSlot}>+ Thêm lịch rảnh</button><small className="text-muted">Nhấn Lưu hồ sơ để lưu lịch.</small></div>
                 </div>
-
                 <h6 className="fw-semibold mb-2">
                   Danh sách khung giờ ({form.availability.length})
                 </h6>
@@ -349,7 +278,7 @@ function TeacherProfile() {
                       >
                         <div>
                           <div className="fw-semibold">
-                            {slot.dayOfWeek}: {slot.startTime} - {slot.endTime}
+                            {slot.date?dateLabel(slot.date):slot.dayOfWeek}: {slot.startTime} - {slot.endTime} {slot.fromPeriod&&` · Tiết ${slot.fromPeriod}–${slot.toPeriod}`}
                           </div>
                           {slot.note && (
                             <small className="text-muted">{slot.note}</small>

@@ -28,6 +28,10 @@ const sessionSchema = new mongoose.Schema(
       type: String,
       default: "",
     },
+    payRatePerPeriod: Number,
+    payPeriods: Number,
+    fishHeld: Number,
+    fishState: String,
     subject: {
       type: String,
       default: "",

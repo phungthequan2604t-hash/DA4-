@@ -1,0 +1,5 @@
+const periods = Array.from({length:15}, (_,i)=>({id:i+1,start:`${String(i<5?7+i:i<10?13+i-5:18+i-10).padStart(2,'0')}:00`,end:`${String(i<5?7+i:i<10?13+i-5:18+i-10).padStart(2,'0')}:50`}));
+const days=['Chủ nhật','Thứ 2','Thứ 3','Thứ 4','Thứ 5','Thứ 6','Thứ 7'];
+const rooms=Array.from({length:20},(_,i)=>(i<10?'A1':'B2')+String(i%10+1).padStart(2,'0'));
+function normalize(s,requireRoom=true){const a=Number(s.fromPeriod),b=Number(s.toPeriod),date=String(s.date||'');const d=new Date(date+'T12:00:00Z');if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(+d)||d.toISOString().slice(0,10)!==date||!Number.isInteger(a)||!Number.isInteger(b)||a<1||b>15||a>b||Math.floor((a-1)/5)!==Math.floor((b-1)/5)||(requireRoom&&!rooms.includes(s.room)))throw Error('Ngày, tiết hoặc phòng không hợp lệ');return {date,dayOfWeek:days[d.getUTCDay()],fromPeriod:a,toPeriod:b,room:requireRoom?s.room:undefined,startTime:periods[a-1].start,endTime:periods[b-1].end,note:String(s.note||'').slice(0,500)};}
+module.exports={periods,rooms,normalize};

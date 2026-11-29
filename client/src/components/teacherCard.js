@@ -85,7 +85,7 @@ const TeacherCard = ({ teacher }) => {
             Học phí:{" "}
             <strong className="text-dark">
               {hourlyRate > 0
-                ? `${Number(hourlyRate).toLocaleString("vi-VN")} đ/buổi`
+                ? `${Number(hourlyRate).toLocaleString("vi-VN")} đ/tiết`
                 : "Thỏa thuận"}
             </strong>
           </div>

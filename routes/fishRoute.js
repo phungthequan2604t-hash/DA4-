@@ -1,0 +1,8 @@
+const router=require('express').Router(),auth=require('../middlewares/authMiddleware'),{Wallet,Topup,Ledger}=require('../models/fishModel'),{key,transaction,move}=require('../utils/fish');
+const packs=[50,100,200,500,1000,2000];router.use(auth);
+const wrap=(roles,fn)=>async(req,res)=>{if(!roles.includes(req.user.role))return res.status(403).json({success:false,message:'Không có quyền'});try{res.json({success:true,data:await fn(req)});}catch(e){res.status(400).json({success:false,message:e.message});}};
+router.get('/mine',wrap(['student','teacher'],async r=>{const owner=key(r.user.role,r.user.id);return {balance:(await Wallet.findById(owner))?.balance||0,ledger:await Ledger.find({owner}).sort({createdAt:-1}).limit(200),requests:r.user.role==='student'?await Topup.find({studentID:r.user.id}).sort({createdAt:-1}):[],packs};}));
+router.post('/topup',wrap(['student'],async r=>{if(!packs.includes(r.body.amount))throw Error('Gói không hợp lệ');return Topup.create({studentID:r.user.id,amount:r.body.amount,price:0});}));
+router.get('/admin',wrap(['admin'],async()=>({requests:await Topup.find().sort({createdAt:-1}),wallets:await Wallet.find(),ledger:await Ledger.find().sort({createdAt:-1}).limit(200)})));
+router.patch('/topup/:id',wrap(['admin'],r=>transaction(async tx=>{const t=await Topup.findOne({_id:r.params.id,status:'pending'}).session(tx);if(!t)throw Error('Yêu cầu đã được xử lý');if(typeof r.body.approve!=='boolean')throw Error('Thiếu quyết định');if(r.body.approve)await move(key('student',t.studentID),t.amount,'topup:'+t.id,'Nạp Cá miễn phí',tx);t.status=r.body.approve?'approved':'rejected';t.reviewer=r.user.id;return t.save({session:tx});})));
+module.exports=router;

@@ -13,6 +13,7 @@ const {
   getTeacherByIdCompatController,
 } = require("../controllers/teacherCtrl.js");
 
+router.get("/rooms", authMiddleware, teacherAuth, require("../controllers/teacherCtrl").roomList);
 router.get("/dashboard", authMiddleware, teacherAuth, getTeacherDashboardController);
 router.get("/profile", authMiddleware, teacherAuth, getTeacherProfileController);
 router.put("/profile", authMiddleware, teacherAuth, updateTeacherProfileController);

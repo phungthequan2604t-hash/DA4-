@@ -23,7 +23,7 @@ const BookingPage = () => {
   const [loadingPage, setLoadingPage] = useState(true);
   const [date, setDate] = useState(dayjs().add(1, "day").format("YYYY-MM-DD"));
   const [startTime, setStartTime] = useState("09:00");
-  const [endTime, setEndTime] = useState("10:30");
+  const [endTime, setEndTime] = useState("10:50");
   const [subject, setSubject] = useState("");
   const [teachingMode, setTeachingMode] = useState("online");
   const [note, setNote] = useState("");
@@ -85,6 +85,7 @@ const BookingPage = () => {
       return;
     }
 
+    if (!window.confirm(`Thanh toán ${Number(teacher.hourlyRate||0)*Math.round((endMin-startMin+10)/60)} Cá để đặt lịch?`)) return;
     setIsSubmitting(true);
     try {
       const responseData = await apiRequest("/api/v1/user/teacher/book-appointment", {
@@ -166,7 +167,7 @@ const BookingPage = () => {
                     </strong>{" "}
                     ({teacher.ratingCount || 0} đánh giá) •{" "}
                     {teacher.hourlyRate > 0
-                      ? `${Number(teacher.hourlyRate).toLocaleString("vi-VN")} đ/buổi`
+                      ? `${Number(teacher.hourlyRate).toLocaleString("vi-VN")} Cá/tiết`
                       : "Học phí: Thỏa thuận"}
                   </div>
                 </div>
@@ -237,13 +238,14 @@ const BookingPage = () => {
                         type="button"
                         key={idx}
                         onClick={() => {
+                          if(slot.date) setDate(slot.date);
                           setStartTime(slot.startTime);
                           setEndTime(slot.endTime);
                         }}
                         className="btn btn-sm btn-light border text-start"
                         title="Bấm để chọn khung giờ này"
                       >
-                        <strong>{slot.dayOfWeek}:</strong> {slot.startTime} - {slot.endTime}
+                        <strong>{slot.dayOfWeek}{slot.date?` (${slot.date.split("-").reverse().join("/")})`:""}:</strong> {slot.startTime} - {slot.endTime} {slot.fromPeriod?` · Tiết ${slot.fromPeriod}–${slot.toPeriod}`:""}
                         {slot.note ? ` (${slot.note})` : ""}
                       </button>
                     ))}

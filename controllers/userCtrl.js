@@ -1,3 +1,5 @@
+const {periods: payPeriodsTable} = require("../utils/periods");
+const Course = require("../models/courseModel");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const Account = require("../models/accountModel.js");
@@ -46,16 +48,16 @@ function getDayOfWeekVi(dateStr) {
 
 function isWithinTeacherAvailability(teacher, dateStr, startMin, endMin) {
   const slots = Array.isArray(teacher.availability) ? teacher.availability : [];
-  if (slots.length === 0) return true;
+  if (slots.length === 0) return false;
   const dayVi = normalizeText(getDayOfWeekVi(dateStr));
-  const daySlots = slots.filter((s) => normalizeText(s.dayOfWeek) === dayVi);
+  const daySlots = slots.filter((s) => s.date ? s.date === dateStr : normalizeText(s.dayOfWeek) === dayVi);
   if (daySlots.length === 0) return false;
 
   return daySlots.some((slot) => {
     const sMin = timeToMinutes(slot.startTime);
     const eMin = timeToMinutes(slot.endTime);
     if (sMin === null || eMin === null) return false;
-    return startMin >= sMin && endMin <= eMin;
+    return slot.date ? startMin === sMin && endMin === eMin : startMin >= sMin && endMin <= eMin;
   });
 }
 
@@ -1329,7 +1331,7 @@ const bookAppointmentController = async (req, res) => {
     }
 
     const teacher = await Teacher.findById(teacherID).select(
-      "_id name isBlocked approvalStatus isAcceptingStudents availability daysOff"
+      "_id name isBlocked approvalStatus isAcceptingStudents availability daysOff hourlyRate"
     );
     if (
       !teacher ||
@@ -1362,7 +1364,7 @@ const bookAppointmentController = async (req, res) => {
     }
 
     const activeSessions = await Session.find({
-      teacherID,
+      $or: [{teacherID},{studentID}],
       status: { $in: ["pending", "confirmed", "accepted", "completed"] },
     }).lean();
 
@@ -1387,7 +1389,11 @@ const bookAppointmentController = async (req, res) => {
         .json({ success: false, message: "This slot is already booked" });
     }
 
+    if(await Course.exists({status:"published",$or:[{teacherID},{students:studentID}],lessons:{$elemMatch:{date:finalDate,startTime:{$lt:finalEnd},endTime:{$gt:finalStart}}}})) return res.status(409).json({success:false,message:"Trùng lịch khóa học"});
+    const pa=payPeriodsTable.findIndex(p=>p.start===finalStart), pb=payPeriodsTable.findIndex(p=>p.end===finalEnd);
+    if(pa<0||pb<pa||Math.floor(pa/5)!==Math.floor(pb/5))return res.status(400).json({success:false,message:"Chọn giờ bắt đầu và kết thúc đúng tiết học"});
     const newAppointment = new Session({
+      payRatePerPeriod: teacher.hourlyRate || 0, payPeriods: pb-pa+1,
       studentID,
       teacherID,
       scheduleDateTime: finalSchedule,
@@ -1409,7 +1415,7 @@ const bookAppointmentController = async (req, res) => {
       ],
     });
 
-    await newAppointment.save();
+    await require("../utils/fish").saveAppointment(newAppointment);
 
     const student = await Student.findById(studentID).select("name").lean();
     const timeDisplay = finalEnd
@@ -1433,7 +1439,7 @@ const bookAppointmentController = async (req, res) => {
     console.error("Error booking appointment:", error);
     return res.status(500).json({
       success: false,
-      message: "Error booking appointment",
+      message: error.message,
       error: error.message,
     });
   }
@@ -1767,7 +1773,7 @@ const updateAppointmentController = async (req, res) => {
       reason: appointment.cancelReason || "",
       changedAt: new Date(),
     });
-    await appointment.save();
+    await require("../utils/fish").saveAppointment(appointment);
 
     if (role === "student" && status === "cancelled") {
       const student = await Student.findById(userId).select("name").lean();
@@ -1897,7 +1903,7 @@ const rescheduleAppointmentController = async (req, res) => {
       status: "pending",
       requestedAt: new Date(),
     };
-    await appointment.save();
+    await require("../utils/fish").saveAppointment(appointment);
 
     const recipientId = role === "student" ? appointment.teacherID : appointment.studentID;
     const recipientRole = role === "student" ? "teacher" : "student";
@@ -1965,7 +1971,7 @@ const respondRescheduleController = async (req, res) => {
       const endMin = timeToMinutes(newEndTime);
       const otherSessions = await Session.find({
         _id: { $ne: appointment._id },
-        teacherID: appointment.teacherID,
+        $or: [{teacherID: appointment.teacherID},{studentID:appointment.studentID}],
         status: { $in: ["pending", "confirmed", "accepted", "completed"] },
       }).lean();
 
@@ -1986,6 +1992,10 @@ const respondRescheduleController = async (req, res) => {
         });
       }
 
+      if(await Course.exists({status:"published",$or:[{teacherID:appointment.teacherID},{students:appointment.studentID}],lessons:{$elemMatch:{date:newDate,startTime:{$lt:newEndTime},endTime:{$gt:newStartTime}}}})) return res.status(409).json({success:false,message:"Trùng lịch khóa học"});
+      const pa=payPeriodsTable.findIndex(p=>p.start===newStartTime),pb=payPeriodsTable.findIndex(p=>p.end===newEndTime);
+      if(pa<0||pb<pa||Math.floor(pa/5)!==Math.floor(pb/5))return res.status(400).json({success:false,message:"Chọn đúng tiết học"});
+      appointment.payPeriods=pb-pa+1;
       appointment.date = newDate;
       appointment.startTime = newStartTime;
       appointment.endTime = newEndTime;
@@ -2010,7 +2020,7 @@ const respondRescheduleController = async (req, res) => {
     }
 
     appointment.rescheduleRequest.status = decision;
-    await appointment.save();
+    await require("../utils/fish").saveAppointment(appointment);
 
     const recipientId =
       appointment.rescheduleRequest.requestedByRole === "student"
@@ -2086,7 +2096,7 @@ const confirmCompletionController = async (req, res) => {
           : "Gia sư xác nhận hoàn thành buổi học",
       changedAt: new Date(),
     });
-    await appointment.save();
+    await require("../utils/fish").saveAppointment(appointment);
 
     const recipientId = role === "student" ? appointment.teacherID : appointment.studentID;
     const recipientRole = role === "student" ? "teacher" : "student";
@@ -2143,7 +2153,7 @@ const reportNoShowController = async (req, res) => {
       reason,
       changedAt: new Date(),
     });
-    await appointment.save();
+    await require("../utils/fish").saveAppointment(appointment);
 
     const recipientId = role === "student" ? appointment.teacherID : appointment.studentID;
     const recipientRole = role === "student" ? "teacher" : "student";

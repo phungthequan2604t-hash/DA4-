@@ -2,6 +2,10 @@ const mongoose = require("mongoose");
 
 const availabilitySlotSchema = new mongoose.Schema(
   {
+    date: String,
+    fromPeriod: Number,
+    toPeriod: Number,
+    room: String,
     dayOfWeek: {
       type: String,
       required: true,

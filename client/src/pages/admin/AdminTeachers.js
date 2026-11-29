@@ -326,7 +326,7 @@ function AdminTeachers() {
                 <ul className="list-group mb-3">
                   {detailModal.data.teacher.availability.map((slot, idx) => (
                     <li className="list-group-item py-2" key={idx}>
-                      <strong>{slot.dayOfWeek}:</strong> {slot.startTime} - {slot.endTime}
+                      <strong>{slot.dayOfWeek}{slot.date?` (${slot.date.split("-").reverse().join("/")})`:""}:</strong> {slot.startTime} - {slot.endTime} {slot.fromPeriod?` · Tiết ${slot.fromPeriod}–${slot.toPeriod}`:""}
                       {slot.note ? ` (${slot.note})` : ""}
                     </li>
                   ))}

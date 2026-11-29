@@ -23,12 +23,23 @@ import AdminTeachers from "./pages/admin/AdminTeachers.js";
 import AdminAppointments from "./pages/admin/AdminAppointments.js";
 import AdminTags from "./pages/admin/AdminTags.js";
 
+import FishWallet from "./pages/FishWallet";
+import Courses from "./pages/Courses";
 function App() {
   return (
     <div>
       <BrowserRouter>
         <Toaster position="top-center" reverseOrder={false} />
         <Routes>
+<Route path="/wallet" element={<ProtectedRoute allowedRoles={["student"]}><FishWallet mode="student" /></ProtectedRoute>} />
+<Route path="/teacher/wallet" element={<ProtectedRoute allowedRoles={["teacher"]}><FishWallet mode="teacher" /></ProtectedRoute>} />
+<Route path="/admin/wallet" element={<ProtectedRoute allowedRoles={["admin"]}><FishWallet mode="admin" /></ProtectedRoute>} />
+<Route path="/forum" element={<ProtectedRoute allowedRoles={["student"]}><Courses mode="forum" /></ProtectedRoute>} />
+<Route path="/courses/:id" element={<ProtectedRoute allowedRoles={["student"]}><Courses mode="detail" /></ProtectedRoute>} />
+<Route path="/courses/:id/register" element={<ProtectedRoute allowedRoles={["student"]}><Courses mode="register" /></ProtectedRoute>} />
+<Route path="/my-courses" element={<ProtectedRoute allowedRoles={["student"]}><Courses mode="mine" /></ProtectedRoute>} />
+<Route path="/teacher/courses" element={<ProtectedRoute allowedRoles={["teacher"]}><Courses mode="teacher" /></ProtectedRoute>} />
+<Route path="/admin/courses" element={<ProtectedRoute allowedRoles={["admin"]}><Courses mode="admin" /></ProtectedRoute>} />
           <Route
             path="/"
             element={

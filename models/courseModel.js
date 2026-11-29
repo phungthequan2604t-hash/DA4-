@@ -1,0 +1,3 @@
+const m=require('mongoose');
+const schema=new m.Schema({teacherID:{type:m.Schema.Types.ObjectId,required:true,ref:'teachers'},teacherName:String,title:String,subject:String,description:String,roadmap:String,room:String,startDate:String,endDate:String,deadline:String,fee:Number,rate:Number,capacity:Number,weekdays:[Number],fromPeriod:Number,toPeriod:Number,lessons:[{date:String,fromPeriod:Number,toPeriod:Number,startTime:String,endTime:String,completedPeriods:{type:Number,default:0}}],status:{type:String,default:'draft'},reason:String,fishStudents:[String],students:[{type:m.Schema.Types.ObjectId,ref:'students'}]},{timestamps:true});
+module.exports=m.model('courses',schema);

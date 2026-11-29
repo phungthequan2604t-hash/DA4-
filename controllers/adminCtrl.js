@@ -650,11 +650,8 @@ const updateAppointmentStatusController = async (req, res) => {
       });
     }
 
-    const updated = await Session.findByIdAndUpdate(
-      req.params.id,
-      { status },
-      { new: true }
-    );
+    const updated = await Session.findById(req.params.id);
+    if(updated){updated.status=status;await require("../utils/fish").saveAppointment(updated);}
     if (!updated) {
       return res.status(404).send({
         success: false,
