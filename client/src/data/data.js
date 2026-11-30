@@ -58,7 +58,7 @@ const teacherMenu = [
 
 const adminMenu = [
 {name:"Quản lý nạp Cá",path:"/admin/wallet",icon:"ri-wallet-3-line"},
-{name:"Xét duyệt khóa học",path:"/admin/courses",icon:"ri-book-open-line"},
+{name:"Quản lý bài đăng",path:"/admin/courses",icon:"ri-article-line"},
 
   {
     name: "Tổng quan hệ thống",

@@ -22,6 +22,7 @@ import AdminStudents from "./pages/admin/AdminStudents.js";
 import AdminTeachers from "./pages/admin/AdminTeachers.js";
 import AdminAppointments from "./pages/admin/AdminAppointments.js";
 import AdminTags from "./pages/admin/AdminTags.js";
+import AdminCourses from "./pages/admin/AdminCourses.js";
 
 import FishWallet from "./pages/FishWallet";
 import Courses from "./pages/Courses";
@@ -39,7 +40,7 @@ function App() {
 <Route path="/courses/:id/register" element={<ProtectedRoute allowedRoles={["student"]}><Courses mode="register" /></ProtectedRoute>} />
 <Route path="/my-courses" element={<ProtectedRoute allowedRoles={["student"]}><Courses mode="mine" /></ProtectedRoute>} />
 <Route path="/teacher/courses" element={<ProtectedRoute allowedRoles={["teacher"]}><Courses mode="teacher" /></ProtectedRoute>} />
-<Route path="/admin/courses" element={<ProtectedRoute allowedRoles={["admin"]}><Courses mode="admin" /></ProtectedRoute>} />
+<Route path="/admin/courses" element={<ProtectedRoute allowedRoles={["admin"]} redirectTo="/admin/login"><AdminCourses /></ProtectedRoute>} />
           <Route
             path="/"
             element={

@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node node26-fix.js",
     "seed:admin": "node scripts/seedAdmin.js",
+    "seed:demo": "node scripts/seedDemo.js",
     "sync:accounts": "node scripts/syncAccounts.js",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
