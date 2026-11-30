@@ -15,6 +15,7 @@ app.use("/api/v1/user/", userRouter);
 app.use("/api/v1/teacher/", teacherRouter);
 app.use("/api/v1/admin/", adminRouter);
 app.use("/api/v1/courses", require("./routes/courseRoute"));
+app.use("/api/v1/forum", require("./routes/forumRoute"));
 
 app.use("/api/v1/fish", require("./routes/fishRoute"));
 async function startServer() {

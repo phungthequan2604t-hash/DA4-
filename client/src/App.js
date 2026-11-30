@@ -1,3 +1,4 @@
+import ForumPosts from "./pages/ForumPosts";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import React from "react";
 import { Toaster } from "react-hot-toast";
@@ -32,6 +33,7 @@ function App() {
       <BrowserRouter>
         <Toaster position="top-center" reverseOrder={false} />
         <Routes>
+<Route path="/forum/community" element={<ProtectedRoute allowedRoles={["student", "teacher", "admin"]}><ForumPosts /></ProtectedRoute>} />
 <Route path="/wallet" element={<ProtectedRoute allowedRoles={["student"]}><FishWallet mode="student" /></ProtectedRoute>} />
 <Route path="/teacher/wallet" element={<ProtectedRoute allowedRoles={["teacher"]}><FishWallet mode="teacher" /></ProtectedRoute>} />
 <Route path="/admin/wallet" element={<ProtectedRoute allowedRoles={["admin"]}><FishWallet mode="admin" /></ProtectedRoute>} />

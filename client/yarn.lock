@@ -1517,6 +1517,46 @@
   resolved "https://registry.npmjs.org/@floating-ui/utils/-/utils-0.2.2.tgz"
   integrity sha512-J4yDIIthosAsRZ5CPYP/jQvUAQtlZTTD/4suA08/FEnlxqW3sKS9iAhgsa9VYLZ6vDHn/ixJgIqRQPotoBjxIw==
 
+"@full-ui/headless-calendar@7.1.5":
+  version "7.1.5"
+  resolved "https://registry.npmjs.org/@full-ui/headless-calendar/-/headless-calendar-7.1.5.tgz"
+  integrity sha512-kTSGhUM7NkdJFvv6Pu9WWQrLDUg9L/1l1DSOp/IoOEutH0n2AEu10wWXl37kgXHU1+3WpxDM7h+MXTaO++QH2A==
+
+"@fullcalendar/core@^7.1.5", "@fullcalendar/core@7.1.5":
+  version "7.1.5"
+  resolved "https://registry.npmjs.org/@fullcalendar/core/-/core-7.1.5.tgz"
+  integrity sha512-adUp5YFeQmEJ5MAF0Qs3U0cNNvxQQ+dmAXiG5FFzrHULMkdB0ktnyTkcGcfM9ZlDlO4cxrRLXFiBwALJ13+Utg==
+
+"@fullcalendar/daygrid@^6.1.22", "@fullcalendar/daygrid@~6.1.22":
+  version "6.1.22"
+  resolved "https://registry.npmjs.org/@fullcalendar/daygrid/-/daygrid-6.1.22.tgz"
+  integrity sha512-cpom5+bAvsGG5nX+snsCtpMIyyhAr+QlseD9mhz5Vq7rMBTzx43mSkz6IBvQ3vz5h2idbDmT1cggEn/dzZwt9Q==
+
+"@fullcalendar/interaction@^6.1.22":
+  version "6.1.22"
+  resolved "https://registry.npmjs.org/@fullcalendar/interaction/-/interaction-6.1.22.tgz"
+  integrity sha512-r8Njw8aPNFGRwDjVAh9NTh3ZJib5tcUoLi/BM4uYJt5Cs9tDiirmImaqxhx56hclVFX7ktd5CdaMX0+ArSbm5A==
+
+"@fullcalendar/list@^6.1.22":
+  version "6.1.22"
+  resolved "https://registry.npmjs.org/@fullcalendar/list/-/list-6.1.22.tgz"
+  integrity sha512-7e5kZbeT3fhtXsts6VMQxbGtpoCFOZCxrIckHfn5VTrRh8Up0TKoYj/AOaIj94uz0qebWgaLXwd9Ijiu3uTwjg==
+
+"@fullcalendar/react@^7.1.5":
+  version "7.1.5"
+  resolved "https://registry.npmjs.org/@fullcalendar/react/-/react-7.1.5.tgz"
+  integrity sha512-us8Hggc1g6vxK3jQvIAtJOcGltSh/Y7wiqB5hT3+S5XkELHS5vFMfecayxprlLcCtV/BzK+Ot2VgeFUmA62JXg==
+  dependencies:
+    "@full-ui/headless-calendar" "7.1.5"
+    "@fullcalendar/core" "7.1.5"
+
+"@fullcalendar/timegrid@^6.1.22":
+  version "6.1.22"
+  resolved "https://registry.npmjs.org/@fullcalendar/timegrid/-/timegrid-6.1.22.tgz"
+  integrity sha512-gNMtkXrkfN3iszXty+pYbJwGxcozL0xBVKYmEd1lm0DMEbrffpVJyV+vifmtl/eIbWCNRWrMWUtGLbYy/ukykA==
+  dependencies:
+    "@fullcalendar/daygrid" "~6.1.22"
+
 "@humanwhocodes/config-array@^0.11.14":
   version "0.11.14"
   resolved "https://registry.npmjs.org/@humanwhocodes/config-array/-/config-array-0.11.14.tgz"

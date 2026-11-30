@@ -1,6 +1,6 @@
 const userMenu = [
 {name:"Ví Cá & Nạp Cá",path:"/wallet",icon:"ri-wallet-3-line"},
-{name:"Diễn đàn",path:"/forum",icon:"ri-book-open-line"},
+{name:"Diễn đàn",path:"/forum/community",icon:"ri-book-open-line"},
 {name:"Khóa học của tôi",path:"/my-courses",icon:"ri-book-open-line"},
 
   {
@@ -31,6 +31,7 @@ const userMenu = [
 ];
 
 const teacherMenu = [
+{name:"Diễn đàn",path:"/forum/community",icon:"ri-book-open-line"},
 {name:"Ví thu nhập",path:"/teacher/wallet",icon:"ri-wallet-3-line"},
 {name:"Quản lý khóa học",path:"/teacher/courses",icon:"ri-book-open-line"},
 
@@ -58,7 +59,9 @@ const teacherMenu = [
 
 const adminMenu = [
 {name:"Quản lý nạp Cá",path:"/admin/wallet",icon:"ri-wallet-3-line"},
-{name:"Quản lý bài đăng",path:"/admin/courses",icon:"ri-article-line"},
+{name:"Quản lý bài đăng",path:"/forum/community",
+icon:"ri-article-line"},
+{name:"Quản lý khóa học",path:"/admin/courses",icon:"ri-article-line"},
 
   {
     name: "Tổng quan hệ thống",
