@@ -25,12 +25,12 @@ const accountSchema = new mongoose.Schema(
     },
     roles: {
       type: [String],
-      enum: ["student", "teacher", "admin"],
+      enum: ["student", "teacher", "admin", "parent"],
       default: ["student"],
     },
     activeRole: {
       type: String,
-      enum: ["student", "teacher", "admin"],
+      enum: ["student", "teacher", "admin", "parent"],
       default: "student",
     },
     studentProfileId: {
@@ -48,6 +48,7 @@ const accountSchema = new mongoose.Schema(
       ref: "admins",
       default: null,
     },
+    parentProfileId: { type: mongoose.Schema.Types.ObjectId, ref: "parents", default: null },
     isEmailVerified: {
       type: Boolean,
       default: false,

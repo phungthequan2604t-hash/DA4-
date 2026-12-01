@@ -1,10 +1,37 @@
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const Admin = require("../models/adminModel.js");
+const Account = require("../models/accountModel.js");
 const Student = require("../models/studentModel.js");
 const Teacher = require("../models/teacherModel.js");
 const Session = require("../models/sessionModel.js");
 const Tag = require("../models/tagModel.js");
+const BadWord = require("../models/badWordModel.js");
+const Message = require("../models/messageModel.js");
+const Report = require("../models/reportModel.js");
+const Review = require("../models/reviewModel.js");
+const Notification = require("../models/notificationModel.js");
+const AdminLog = require("../models/adminLogModel.js");
+const { ChatViolation, ChatRestriction } = require("../models/chatModerationModel.js");
+const {
+  normalizeProfanityText,
+  invalidateBadWordCache,
+  ensureDefaultBadWords,
+} = require("../utils/profanityFilter.js");
+
+async function logAdminAction(req, action, targetType, targetId, detail = "") {
+  try {
+    const admin = await Admin.findById(req.user?.id).select("name").lean();
+    await AdminLog.create({
+      adminId: req.user?.id,
+      adminName: admin?.name || "Admin",
+      action,
+      targetType,
+      targetId: String(targetId || ""),
+      detail,
+    });
+  } catch (_) {}
+}
 
 function createSlug(text) {
   return String(text || "")
@@ -142,7 +169,7 @@ const getAdminDashboardController = async (req, res) => {
       Student.countDocuments({ isBlocked: true }),
       Teacher.countDocuments(),
       Teacher.countDocuments({ approvalStatus: "approved" }),
-      Teacher.countDocuments({ approvalStatus: "pending" }),
+      Teacher.countDocuments({ approvalStatus: { $in: ["pending", "pending_review", "requires_update", "pending_profile"] } }),
       Teacher.countDocuments({ approvalStatus: "rejected" }),
       Teacher.countDocuments({ isBlocked: true }),
       Session.countDocuments(),
@@ -354,6 +381,21 @@ const toggleBlockStudentController = async (req, res) => {
     student.isBlocked = nextBlocked;
     await student.save();
 
+    if (student.accountId) {
+      await Account.updateOne(
+        { _id: student.accountId },
+        { $set: { isBlocked: nextBlocked }, $inc: { tokenVersion: 1 } }
+      );
+    }
+
+    await logAdminAction(
+      req,
+      nextBlocked ? "BLOCK_STUDENT" : "UNBLOCK_STUDENT",
+      "student",
+      student._id,
+      `${nextBlocked ? "Khóa" : "Mở khóa"} sinh viên ${student.name} (${student.email})`
+    );
+
     return res.status(200).send({
       success: true,
       message: nextBlocked ? "Đã khóa tài khoản sinh viên" : "Đã mở khóa tài khoản sinh viên",
@@ -379,6 +421,27 @@ const deleteStudentController = async (req, res) => {
 
     await Session.deleteMany({ studentID: student._id });
     await Student.deleteOne({ _id: student._id });
+    if (student.accountId) {
+      const acc = await Account.findById(student.accountId);
+      if (acc) {
+        acc.roles = acc.roles.filter((r) => r !== "student");
+        acc.studentProfileId = null;
+        if (acc.roles.length === 0) {
+          await Account.deleteOne({ _id: acc._id });
+        } else {
+          if (acc.activeRole === "student") acc.activeRole = acc.roles[0];
+          await acc.save();
+        }
+      }
+    }
+
+    await logAdminAction(
+      req,
+      "DELETE_STUDENT",
+      "student",
+      student._id,
+      `Xóa sinh viên ${student.name} (${student.email})`
+    );
 
     return res.status(200).send({
       success: true,
@@ -483,6 +546,21 @@ const toggleBlockTeacherController = async (req, res) => {
     teacher.isBlocked = nextBlocked;
     await teacher.save();
 
+    if (teacher.accountId) {
+      await Account.updateOne(
+        { _id: teacher.accountId },
+        { $set: { isBlocked: nextBlocked }, $inc: { tokenVersion: 1 } }
+      );
+    }
+
+    await logAdminAction(
+      req,
+      nextBlocked ? "BLOCK_TEACHER" : "UNBLOCK_TEACHER",
+      "teacher",
+      teacher._id,
+      `${nextBlocked ? "Khóa" : "Mở khóa"} gia sư ${teacher.name} (${teacher.email})`
+    );
+
     return res.status(200).send({
       success: true,
       message: nextBlocked ? "Đã khóa tài khoản gia sư" : "Đã mở khóa tài khoản gia sư",
@@ -498,8 +576,17 @@ const toggleBlockTeacherController = async (req, res) => {
 
 const updateTeacherApprovalController = async (req, res) => {
   try {
-    const { approvalStatus, rejectionReason } = req.body;
-    if (!["pending", "approved", "rejected"].includes(approvalStatus)) {
+    const { approvalStatus, rejectionReason, reviewNote } = req.body;
+    const allowed = [
+      "pending_review",
+      "pending_profile",
+      "requires_update",
+      "pending",
+      "approved",
+      "rejected",
+      "suspended",
+    ];
+    if (!allowed.includes(approvalStatus)) {
       return res.status(400).send({
         success: false,
         message: "Trạng thái duyệt hồ sơ không hợp lệ",
@@ -514,16 +601,94 @@ const updateTeacherApprovalController = async (req, res) => {
       });
     }
 
+    if (approvalStatus === "rejected" && !String(rejectionReason || "").trim()) {
+      return res.status(400).send({
+        success: false,
+        message: "Vui lòng nhập lý do từ chối hồ sơ gia sư",
+      });
+    }
+
+    if (
+      (approvalStatus === "requires_update" || approvalStatus === "pending_profile") &&
+      !String(reviewNote || rejectionReason || "").trim()
+    ) {
+      return res.status(400).send({
+        success: false,
+        message: "Vui lòng ghi rõ nội dung cần gia sư bổ sung",
+      });
+    }
+
     teacher.approvalStatus = approvalStatus;
+    teacher.reviewedAt = new Date();
     teacher.rejectionReason =
       approvalStatus === "rejected" ? String(rejectionReason || "").trim() : "";
+    teacher.reviewNote =
+      approvalStatus === "requires_update" ||
+      approvalStatus === "pending_profile" ||
+      approvalStatus === "suspended"
+        ? String(reviewNote || rejectionReason || "").trim()
+        : "";
+    if (approvalStatus === "suspended") {
+      teacher.isBlocked = true;
+    } else if (approvalStatus === "approved") {
+      teacher.isBlocked = false;
+    }
     await teacher.save();
 
     const msgMap = {
-      approved: "Đã duyệt hồ sơ gia sư",
+      approved: "Đã phê duyệt hồ sơ gia sư",
       rejected: "Đã từ chối hồ sơ gia sư",
+      requires_update: "Đã yêu cầu gia sư bổ sung hồ sơ",
+      pending_profile: "Đã yêu cầu gia sư bổ sung hồ sơ",
+      suspended: "Đã tạm đình chỉ hồ sơ gia sư",
+      pending_review: "Đã chuyển hồ sơ về trạng thái chờ duyệt",
       pending: "Đã chuyển hồ sơ về trạng thái chờ duyệt",
     };
+
+    const notifMap = {
+      approved: {
+        title: "Hồ sơ gia sư đã được phê duyệt",
+        message:
+          "Chúc mừng! Hồ sơ gia sư của bạn đã được Admin phê duyệt. Bạn đã có thể nhận lịch dạy và xuất hiện trong tìm kiếm.",
+      },
+      rejected: {
+        title: "Hồ sơ gia sư bị từ chối",
+        message: `Hồ sơ gia sư của bạn bị từ chối. Lý do: ${teacher.rejectionReason}. Bạn có thể chỉnh sửa và gửi xét duyệt lại.`,
+      },
+      requires_update: {
+        title: "Yêu cầu bổ sung hồ sơ gia sư",
+        message: `Admin yêu cầu bổ sung hồ sơ: ${teacher.reviewNote}`,
+      },
+      pending_profile: {
+        title: "Yêu cầu bổ sung hồ sơ gia sư",
+        message: `Admin yêu cầu bổ sung hồ sơ: ${teacher.reviewNote}`,
+      },
+      suspended: {
+        title: "Hồ sơ gia sư bị tạm khóa",
+        message: `Tài khoản gia sư của bạn đã bị tạm đình chỉ${
+          teacher.reviewNote ? `: ${teacher.reviewNote}` : "."
+        }`,
+      },
+    };
+
+    if (notifMap[approvalStatus]) {
+      await Notification.create({
+        recipientId: teacher._id,
+        recipientRole: "teacher",
+        title: notifMap[approvalStatus].title,
+        message: notifMap[approvalStatus].message,
+        type: "approval",
+        relatedId: teacher._id,
+      });
+    }
+
+    await logAdminAction(
+      req,
+      `TEACHER_APPROVAL_${approvalStatus.toUpperCase()}`,
+      "teacher",
+      teacher._id,
+      `${msgMap[approvalStatus]}: ${teacher.name} (${teacher.email})`
+    );
 
     return res.status(200).send({
       success: true,
@@ -532,6 +697,7 @@ const updateTeacherApprovalController = async (req, res) => {
         _id: teacher._id,
         approvalStatus: teacher.approvalStatus,
         rejectionReason: teacher.rejectionReason,
+        reviewNote: teacher.reviewNote,
       },
     });
   } catch (error) {
@@ -852,6 +1018,433 @@ const deleteTagController = async (req, res) => {
   }
 };
 
+const getBadWordsController = async (req, res) => {
+  try {
+    await ensureDefaultBadWords();
+    const search = String(req.query.search || "").trim();
+    const filter = search
+      ? { word: { $regex: search, $options: "i" } }
+      : {};
+    const items = await BadWord.find(filter).sort({ createdAt: -1 }).lean();
+    return res.status(200).send({ success: true, data: items });
+  } catch (error) {
+    return res.status(500).send({
+      success: false,
+      message: "Không thể tải danh sách từ cấm",
+    });
+  }
+};
+
+const createBadWordController = async (req, res) => {
+  try {
+    const word = String(req.body.word || "").trim();
+    const severity = ["low", "medium", "high"].includes(req.body.severity)
+      ? req.body.severity
+      : "medium";
+    if (!word) {
+      return res.status(400).send({ success: false, message: "Vui lòng nhập từ cấm" });
+    }
+    const normalizedWord = normalizeProfanityText(word);
+    const exists = await BadWord.findOne({
+      $or: [{ word }, { normalizedWord }],
+    });
+    if (exists) {
+      return res.status(409).send({ success: false, message: "Từ cấm này đã tồn tại" });
+    }
+
+    const item = await BadWord.create({
+      word,
+      normalizedWord,
+      severity,
+      isActive: true,
+      createdBy: req.user.id,
+    });
+    invalidateBadWordCache();
+    await logAdminAction(req, "CREATE_BAD_WORD", "bad_word", item._id, `Thêm từ cấm: ${word}`);
+    return res.status(201).send({ success: true, message: "Đã thêm từ cấm", data: item });
+  } catch (error) {
+    return res.status(500).send({ success: false, message: "Không thể thêm từ cấm" });
+  }
+};
+
+const updateBadWordController = async (req, res) => {
+  try {
+    const item = await BadWord.findById(req.params.id);
+    if (!item) {
+      return res.status(404).send({ success: false, message: "Không tìm thấy từ cấm" });
+    }
+    if (req.body.word !== undefined && String(req.body.word).trim()) {
+      item.word = String(req.body.word).trim();
+      item.normalizedWord = normalizeProfanityText(item.word);
+    }
+    if (["low", "medium", "high"].includes(req.body.severity)) {
+      item.severity = req.body.severity;
+    }
+    if (typeof req.body.isActive === "boolean") {
+      item.isActive = req.body.isActive;
+    }
+    await item.save();
+    invalidateBadWordCache();
+    await logAdminAction(req, "UPDATE_BAD_WORD", "bad_word", item._id, `Cập nhật từ cấm: ${item.word}`);
+    return res.status(200).send({ success: true, message: "Đã cập nhật từ cấm", data: item });
+  } catch (error) {
+    return res.status(500).send({ success: false, message: "Không thể cập nhật từ cấm" });
+  }
+};
+
+const deleteBadWordController = async (req, res) => {
+  try {
+    const item = await BadWord.findById(req.params.id);
+    if (!item) {
+      return res.status(404).send({ success: false, message: "Không tìm thấy từ cấm" });
+    }
+    await BadWord.deleteOne({ _id: item._id });
+    invalidateBadWordCache();
+    await logAdminAction(req, "DELETE_BAD_WORD", "bad_word", item._id, `Xóa từ cấm: ${item.word}`);
+    return res.status(200).send({ success: true, message: "Đã xóa từ cấm" });
+  } catch (error) {
+    return res.status(500).send({ success: false, message: "Không thể xóa từ cấm" });
+  }
+};
+
+const getChatModerationController = async (req, res) => {
+  try {
+    const [reportedMessages, flaggedMessages, violations, restrictions] = await Promise.all([
+      Message.find({ isReported: true, isDeleted: { $ne: true } })
+        .sort({ updatedAt: -1 })
+        .limit(50)
+        .lean(),
+      Message.find({ hasBadWords: true, isDeleted: { $ne: true } })
+        .sort({ createdAt: -1 })
+        .limit(50)
+        .lean(),
+      ChatViolation.find().sort({ createdAt: -1 }).limit(80).lean(),
+      ChatRestriction.find({
+        $or: [
+          { warningsCount: { $gt: 0 } },
+          { chatMutedUntil: { $ne: null } },
+          { communityBannedUntil: { $ne: null } },
+        ],
+      })
+        .sort({ updatedAt: -1 })
+        .lean(),
+    ]);
+
+    return res.status(200).send({
+      success: true,
+      data: {
+        reportedMessages,
+        flaggedMessages,
+        violations,
+        restrictions,
+      },
+    });
+  } catch (error) {
+    return res.status(500).send({
+      success: false,
+      message: "Không thể tải dữ liệu kiểm duyệt chat",
+    });
+  }
+};
+
+const deleteChatMessageController = async (req, res) => {
+  try {
+    const msg = await Message.findById(req.params.id);
+    if (!msg) {
+      return res.status(404).send({ success: false, message: "Không tìm thấy tin nhắn" });
+    }
+    const reason = String(req.body.reason || "Vi phạm quy định cộng đồng").trim();
+    msg.isDeleted = true;
+    msg.deletedByAdmin = true;
+    msg.deletedReason = reason;
+    await msg.save();
+
+    await ChatViolation.create({
+      userId: msg.senderId,
+      userRole: msg.senderRole,
+      userName: msg.senderName,
+      messageId: msg._id,
+      channelType: msg.channelType,
+      matchedWords: msg.matchedBadWords || [],
+      snippet: msg.content.slice(0, 120),
+      actionTaken: "deleted",
+      note: reason,
+      createdByAdminId: req.user.id,
+    });
+
+    await logAdminAction(
+      req,
+      "DELETE_CHAT_MESSAGE",
+      "message",
+      msg._id,
+      `Xóa tin nhắn của ${msg.senderName}: ${reason}`
+    );
+
+    const io = req.app.get("io");
+    if (io) {
+      io.emit("chat:message_deleted", { messageId: String(msg._id), conversationKey: msg.conversationKey });
+    }
+
+    return res.status(200).send({ success: true, message: "Đã xóa tin nhắn vi phạm" });
+  } catch (error) {
+    return res.status(500).send({ success: false, message: "Không thể xóa tin nhắn" });
+  }
+};
+
+const moderateChatUserController = async (req, res) => {
+  try {
+    const { userId, userRole, action, durationHours, reason } = req.body;
+    if (!userId || !["student", "teacher"].includes(userRole)) {
+      return res.status(400).send({ success: false, message: "Người dùng không hợp lệ" });
+    }
+    if (!["warn", "mute_chat", "ban_community", "unrestrict"].includes(action)) {
+      return res.status(400).send({ success: false, message: "Hành động xử lý không hợp lệ" });
+    }
+
+    let restriction = await ChatRestriction.findOne({ userId, userRole });
+    if (!restriction) {
+      restriction = new ChatRestriction({ userId, userRole });
+    }
+
+    const hours = Math.max(1, Number(durationHours || 24));
+    const untilDate = new Date(Date.now() + hours * 60 * 60 * 1000);
+    const noteText = String(reason || "Vi phạm quy định giao tiếp").trim();
+
+    let actionLabel = "";
+    if (action === "warn") {
+      restriction.warningsCount = (restriction.warningsCount || 0) + 1;
+      restriction.lastReason = noteText;
+      actionLabel = "Cảnh cáo người dùng";
+    } else if (action === "mute_chat") {
+      restriction.chatMutedUntil = untilDate;
+      restriction.lastReason = noteText;
+      actionLabel = `Tạm khóa quyền chat ${hours} giờ`;
+    } else if (action === "ban_community") {
+      restriction.communityBannedUntil = untilDate;
+      restriction.lastReason = noteText;
+      actionLabel = `Cấm tham gia cộng đồng ${hours} giờ`;
+    } else if (action === "unrestrict") {
+      restriction.chatMutedUntil = null;
+      restriction.communityBannedUntil = null;
+      restriction.lastReason = "";
+      actionLabel = "Gỡ hạn chế chat";
+    }
+
+    await restriction.save();
+
+    if (action !== "unrestrict") {
+      await ChatViolation.create({
+        userId,
+        userRole,
+        actionTaken:
+          action === "warn"
+            ? "warned"
+            : action === "mute_chat"
+            ? "chat_muted"
+            : "community_banned",
+        note: `${actionLabel} — ${noteText}`,
+        createdByAdminId: req.user.id,
+      });
+    }
+
+    await Notification.create({
+      recipientId: userId,
+      recipientRole: userRole,
+      title: `Thông báo kiểm duyệt chat: ${actionLabel}`,
+      message: `${actionLabel}. Lý do: ${noteText}`,
+      type: "admin",
+    });
+
+    await logAdminAction(req, `MODERATE_CHAT_${action.toUpperCase()}`, userRole, userId, `${actionLabel}: ${noteText}`);
+
+    return res.status(200).send({
+      success: true,
+      message: `Đã áp dụng: ${actionLabel}`,
+      data: restriction,
+    });
+  } catch (error) {
+    return res.status(500).send({
+      success: false,
+      message: "Không thể xử lý kiểm duyệt người dùng",
+    });
+  }
+};
+
+const getReportsController = async (req, res) => {
+  try {
+    const status = String(req.query.status || "all");
+    const filter = status !== "all" ? { status } : {};
+    const items = await Report.find(filter).sort({ createdAt: -1 }).limit(100).lean();
+    return res.status(200).send({ success: true, data: items });
+  } catch (error) {
+    return res.status(500).send({ success: false, message: "Không thể tải danh sách khiếu nại" });
+  }
+};
+
+const resolveReportController = async (req, res) => {
+  try {
+    const { status, adminNote } = req.body;
+    if (!["reviewing", "resolved", "dismissed"].includes(status)) {
+      return res.status(400).send({ success: false, message: "Trạng thái xử lý không hợp lệ" });
+    }
+    const report = await Report.findByIdAndUpdate(
+      req.params.id,
+      {
+        status,
+        adminNote: String(adminNote || "").trim(),
+        resolvedBy: req.user.id,
+        resolvedAt: new Date(),
+      },
+      { new: true }
+    );
+    if (!report) {
+      return res.status(404).send({ success: false, message: "Không tìm thấy khiếu nại" });
+    }
+
+    await Notification.create({
+      recipientId: report.reporterId,
+      recipientRole: report.reporterRole,
+      title: "Kết quả xử lý báo cáo / khiếu nại",
+      message: `Báo cáo của bạn (${report.reason}) đã được chuyển sang trạng thái "${status}". ${
+        report.adminNote ? `Ghi chú: ${report.adminNote}` : ""
+      }`,
+      type: "admin",
+      relatedId: report._id,
+    });
+
+    await logAdminAction(
+      req,
+      `RESOLVE_REPORT_${status.toUpperCase()}`,
+      "report",
+      report._id,
+      report.adminNote || report.reason
+    );
+
+    return res.status(200).send({ success: true, message: "Đã cập nhật xử lý khiếu nại", data: report });
+  } catch (error) {
+    return res.status(500).send({ success: false, message: "Không thể xử lý khiếu nại" });
+  }
+};
+
+const getAdminReviewsController = async (req, res) => {
+  try {
+    const items = await Review.find()
+      .populate("studentID", "name email")
+      .populate("teacherID", "name email")
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean();
+    return res.status(200).send({ success: true, data: items });
+  } catch (error) {
+    return res.status(500).send({ success: false, message: "Không thể tải danh sách đánh giá" });
+  }
+};
+
+const toggleHideReviewController = async (req, res) => {
+  try {
+    const review = await Review.findById(req.params.id);
+    if (!review) {
+      return res.status(404).send({ success: false, message: "Không tìm thấy đánh giá" });
+    }
+    review.isHidden = !review.isHidden;
+    await review.save();
+
+    const stats = await Review.aggregate([
+      { $match: { teacherID: review.teacherID, reviewerRole: "student", isHidden: { $ne: true } } },
+      { $group: { _id: "$teacherID", avg: { $avg: "$rating" }, count: { $sum: 1 } } },
+    ]);
+    await Teacher.findByIdAndUpdate(review.teacherID, {
+      ratingAverage: stats[0] ? Math.round(stats[0].avg * 10) / 10 : 0,
+      ratingCount: stats[0] ? stats[0].count : 0,
+    });
+
+    await logAdminAction(
+      req,
+      review.isHidden ? "HIDE_REVIEW" : "SHOW_REVIEW",
+      "review",
+      review._id,
+      `Đánh giá ${review.rating} sao`
+    );
+
+    return res.status(200).send({
+      success: true,
+      message: review.isHidden ? "Đã ẩn đánh giá vi phạm" : "Đã hiển thị lại đánh giá",
+      data: review,
+    });
+  } catch (error) {
+    return res.status(500).send({ success: false, message: "Không thể cập nhật đánh giá" });
+  }
+};
+
+const getAdminLogsController = async (req, res) => {
+  try {
+    const logs = await AdminLog.find().sort({ createdAt: -1 }).limit(100).lean();
+    return res.status(200).send({ success: true, data: logs });
+  } catch (error) {
+    return res.status(500).send({ success: false, message: "Không thể tải nhật ký quản trị" });
+  }
+};
+
+const broadcastAdminNotificationController = async (req, res) => {
+  try {
+    const { targetRole, title, message } = req.body;
+    if (!String(title || "").trim() || !String(message || "").trim()) {
+      return res.status(400).send({
+        success: false,
+        message: "Vui lòng nhập đầy đủ tiêu đề và nội dung thông báo",
+      });
+    }
+
+    const docs = [];
+    if (targetRole === "student" || targetRole === "all") {
+      const students = await Student.find({ isBlocked: { $ne: true } }).select("_id").lean();
+      students.forEach((s) =>
+        docs.push({
+          recipientId: s._id,
+          recipientRole: "student",
+          title: title.trim(),
+          message: message.trim(),
+          type: "admin",
+        })
+      );
+    }
+    if (targetRole === "teacher" || targetRole === "all") {
+      const teachers = await Teacher.find({ isBlocked: { $ne: true } }).select("_id").lean();
+      teachers.forEach((t) =>
+        docs.push({
+          recipientId: t._id,
+          recipientRole: "teacher",
+          title: title.trim(),
+          message: message.trim(),
+          type: "admin",
+        })
+      );
+    }
+
+    if (docs.length > 0) {
+      await Notification.insertMany(docs);
+    }
+
+    await logAdminAction(
+      req,
+      "BROADCAST_NOTIFICATION",
+      "notification",
+      targetRole || "all",
+      `Gửi ${docs.length} thông báo: ${title.trim()}`
+    );
+
+    return res.status(201).send({
+      success: true,
+      message: `Đã gửi thông báo đến ${docs.length} người dùng`,
+    });
+  } catch (error) {
+    return res.status(500).send({
+      success: false,
+      message: "Không thể gửi thông báo hệ thống",
+    });
+  }
+};
+
 module.exports = {
   adminLoginController,
   adminProfileController,
@@ -871,4 +1464,17 @@ module.exports = {
   createTagController,
   updateTagController,
   deleteTagController,
+  getBadWordsController,
+  createBadWordController,
+  updateBadWordController,
+  deleteBadWordController,
+  getChatModerationController,
+  deleteChatMessageController,
+  moderateChatUserController,
+  getReportsController,
+  resolveReportController,
+  getAdminReviewsController,
+  toggleHideReviewController,
+  getAdminLogsController,
+  broadcastAdminNotificationController,
 };

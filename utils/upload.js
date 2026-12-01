@@ -10,6 +10,14 @@ const ALLOWED_MIME_EXT = {
   "image/png": ".png",
   "image/webp": ".webp",
   "application/pdf": ".pdf",
+  "audio/mpeg": ".mp3",
+  "audio/mp3": ".mp3",
+  "audio/wav": ".wav",
+  "audio/wave": ".wav",
+  "audio/webm": ".webm",
+  "audio/ogg": ".ogg",
+  "audio/mp4": ".m4a",
+  "audio/x-m4a": ".m4a",
 };
 
 function saveBase64Upload(dataUrl, prefix = "file") {
@@ -18,16 +26,21 @@ function saveBase64Upload(dataUrl, prefix = "file") {
     throw new Error("Định dạng file tải lên không hợp lệ");
   }
 
-  const mime = match[1].toLowerCase();
+  const mime = match[1].toLowerCase().trim();
   const ext = ALLOWED_MIME_EXT[mime];
   if (!ext) {
-    throw new Error("Chỉ hỗ trợ ảnh JPG, PNG, WEBP hoặc tài liệu PDF");
+    throw new Error(
+      "Chỉ hỗ trợ ảnh (JPG, PNG, WEBP), PDF hoặc file ghi âm (MP3, WAV, WEBM, OGG, M4A)"
+    );
   }
 
   const buffer = Buffer.from(match[2], "base64");
-  const maxBytes = 5 * 1024 * 1024;
+  const isAudio = mime.startsWith("audio/");
+  const maxBytes = isAudio ? 10 * 1024 * 1024 : 5 * 1024 * 1024;
   if (buffer.length === 0 || buffer.length > maxBytes) {
-    throw new Error("Dung lượng file phải từ 1 byte đến tối đa 5MB");
+    throw new Error(
+      `Dung lượng file phải lớn hơn 0 và tối đa ${isAudio ? "10MB" : "5MB"}`
+    );
   }
 
   if (!fs.existsSync(UPLOAD_DIR)) {
@@ -45,4 +58,3 @@ module.exports = {
   UPLOAD_DIR,
   saveBase64Upload,
 };
-

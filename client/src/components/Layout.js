@@ -4,10 +4,12 @@ import { Badge, Empty, Popover } from "antd";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import dayjs from "dayjs";
+import toast from "react-hot-toast";
 import { userMenu, teacherMenu, adminMenu } from "../data/data";
 import { setUser } from "../redux/userSlice";
 import { apiRequest } from "../utils/api";
 import { vaiTroTiengViet } from "../utils/vi";
+import TutorLogo, { FACEBOOK_FANPAGE_URL } from "./TutorLogo";
 
 function Layout({ children, title }) {
   const { user } = useSelector((state) => state.user);
@@ -29,13 +31,6 @@ function Layout({ children, title }) {
       : role === "teacher"
       ? "sidebar-teacher"
       : "sidebar-student";
-
-  const portalLabel =
-    role === "admin"
-      ? "Cổng Quản Trị Hệ Thống"
-      : role === "teacher"
-      ? "Không Gian Giảng Viên"
-      : "Nền Tảng Gia Sư 1:1";
 
   const fetchNotifications = async () => {
     if (!user || role === "admin") return;
@@ -68,6 +63,10 @@ function Layout({ children, title }) {
     setNotifOpen(false);
     if (notif.type === "appointment") {
       navigate(role === "teacher" ? "/teacher/appointments" : "/user-appointments");
+    } else if (notif.type === "message") {
+      navigate("/chat");
+    } else if (notif.type === "approval" && role === "teacher") {
+      navigate("/teacher/onboarding");
     }
   };
 
@@ -79,8 +78,35 @@ function Layout({ children, title }) {
     setUnreadCount(0);
   };
 
-  const handleLogout = () => {
+  const handleSwitchRole = async (targetRole) => {
+    const res = await apiRequest("/api/v1/user/switch-role", {
+      method: "POST",
+      body: JSON.stringify({ targetRole }),
+    });
+    if (res.success && res.data?.token) {
+      localStorage.setItem("token", res.data.token);
+      dispatch(setUser(null));
+      toast.success(res.message);
+      if (targetRole === "teacher") {
+        navigate(
+          res.data.teacherApprovalStatus !== "approved"
+            ? "/teacher/onboarding"
+            : "/teacher/dashboard",
+          { replace: true }
+        );
+      } else {
+        navigate("/home", { replace: true });
+      }
+    } else {
+      toast.error(res.message || "Không thể chuyển vai trò");
+    }
+  };
+
+  const handleLogout = async () => {
     const loginPath = role === "admin" ? "/admin/login" : "/login";
+    try {
+      await apiRequest("/api/v1/user/logout", { method: "POST" });
+    } catch (_) {}
     localStorage.removeItem("token");
     dispatch(setUser(null));
     navigate(loginPath, { replace: true });
@@ -136,6 +162,9 @@ function Layout({ children, title }) {
     </div>
   );
 
+  const hasDualRole = Array.isArray(user?.roles) && user.roles.length > 1 && role !== "admin";
+  const otherRole = role === "student" ? "teacher" : "student";
+
   return (
     <div className="app-shell">
       {mobileOpen && (
@@ -146,25 +175,11 @@ function Layout({ children, title }) {
       )}
 
       <aside className={`app-sidebar ${themeClass} ${mobileOpen ? "open" : ""}`}>
-        <div className="sidebar-brand">
-          <div className="brand-icon">
-            <i
-              className={
-                role === "admin"
-                  ? "ri-shield-user-line"
-                  : role === "teacher"
-                  ? "ri-graduation-cap-line"
-                  : "ri-book-open-line"
-              }
-            />
-          </div>
-          <div>
-            <div className="brand-title">TutorBooking</div>
-            <div className="brand-subtitle">{portalLabel}</div>
-          </div>
+        <div className="sidebar-brand justify-content-between">
+          <TutorLogo light />
           <button
             type="button"
-            className="btn btn-sm text-white d-lg-none ms-auto"
+            className="btn btn-sm text-white d-lg-none"
             onClick={() => setMobileOpen(false)}
             aria-label="Đóng menu"
           >
@@ -172,7 +187,7 @@ function Layout({ children, title }) {
           </button>
         </div>
 
-        <nav className="sidebar-nav">
+        <nav className="sidebar-nav" style={{ overflowY: "auto" }}>
           {menuToBeRendered.map((menuItem) => {
             const isActive =
               location.pathname === menuItem.path ||
@@ -192,7 +207,17 @@ function Layout({ children, title }) {
           })}
         </nav>
 
-        <div className="sidebar-footer">
+        <div className="sidebar-footer d-flex flex-column gap-2">
+          <a
+            href={FACEBOOK_FANPAGE_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="sidebar-link py-2"
+            style={{ background: "rgba(255,255,255,0.08)" }}
+          >
+            <i className="ri-facebook-circle-fill" />
+            <span>Fanpage Facebook</span>
+          </a>
           <button
             type="button"
             onClick={handleLogout}
@@ -223,6 +248,20 @@ function Layout({ children, title }) {
           </div>
 
           <div className="header-user">
+            {hasDualRole && (
+              <button
+                type="button"
+                onClick={() => handleSwitchRole(otherRole)}
+                className="btn btn-outline-primary btn-sm d-none d-md-inline-flex align-items-center gap-1"
+                title="Chuyển vai trò trên cùng tài khoản"
+              >
+                <i className="ri-repeat-line" />
+                <span>
+                  Sang {otherRole === "teacher" ? "Gia sư" : "Sinh viên"}
+                </span>
+              </button>
+            )}
+
             {role !== "admin" && (
               <Popover
                 content={notificationContent}

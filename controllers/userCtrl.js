@@ -3,6 +3,7 @@ const Course = require("../models/courseModel");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const Account = require("../models/accountModel.js");
+const Parent = require("../models/parentModel.js");
 const Student = require("../models/studentModel.js");
 const Teacher = require("../models/teacherModel.js");
 const Admin = require("../models/adminModel.js");
@@ -1016,7 +1017,7 @@ const logoutController = async (req, res) => {
 const switchRoleController = async (req, res) => {
   try {
     const targetRole = String(req.body.targetRole || "").trim();
-    if (!["student", "teacher"].includes(targetRole)) {
+    if (!["student", "teacher", "parent"].includes(targetRole)) {
       return res.status(400).send({
         success: false,
         message: "Vai trò chuyển đổi không hợp lệ",
@@ -1031,8 +1032,7 @@ const switchRoleController = async (req, res) => {
       });
     }
 
-    const profileId =
-      targetRole === "teacher" ? account.teacherProfileId : account.studentProfileId;
+    const profileId = targetRole === "teacher" ? account.teacherProfileId : targetRole === "parent" ? account.parentProfileId : account.studentProfileId;
     if (!profileId) {
       return res.status(404).send({
         success: false,
@@ -1086,7 +1086,7 @@ const switchRoleController = async (req, res) => {
 const requestAdditionalRoleController = async (req, res) => {
   try {
     const targetRole = String(req.body.targetRole || "").trim();
-    if (!["student", "teacher"].includes(targetRole)) {
+    if (!["student", "teacher", "parent"].includes(targetRole)) {
       return res.status(400).send({
         success: false,
         message: "Vai trò yêu cầu không hợp lệ",
@@ -1120,6 +1120,9 @@ const requestAdditionalRoleController = async (req, res) => {
         approvalStatus: "pending_profile",
       });
       account.teacherProfileId = teacher._id;
+    } else if (targetRole === "parent") {
+      const parent = await Parent.create({ name: account.name, accountId: account._id });
+      account.parentProfileId = parent._id;
     } else {
       const student = await Student.create({
         name: account.name,
@@ -1193,7 +1196,7 @@ const userInfoController = async (req, res) => {
       });
     }
 
-    const Model = role === "teacher" ? Teacher : Student;
+    const Model = role === "teacher" ? Teacher : role === "parent" ? Parent : Student;
     const user = await Model.findOne({ _id: userId }).select("-password").lean();
     if (!user) {
       return res.status(200).send({
@@ -1243,6 +1246,12 @@ const userInfoController = async (req, res) => {
       output.ratingAverage = user.ratingAverage || 0;
       output.ratingCount = user.ratingCount || 0;
       output.teachingMode = user.teachingMode || "both";
+      output.voiceIntroUrl = user.voiceIntroUrl || "";
+      output.voiceIntroDuration = user.voiceIntroDuration || 0;
+      output.voiceIntroTitle = user.voiceIntroTitle || "";
+      output.voiceRegion = user.voiceRegion || "";
+      output.facebookUrl = user.facebookUrl || "";
+      output.facebookPublic = user.facebookPublic !== false;
       output.availability = user.availability || [];
       output.daysOff = user.daysOff || [];
       output.isAcceptingStudents = user.isAcceptingStudents !== false;
@@ -1452,6 +1461,7 @@ const teacherDetailsController = async (req, res) => {
     const search = String(req.query.search || "").trim();
     const degree = String(req.query.degree || "").trim();
     const teachingMode = String(req.query.teachingMode || "").trim();
+    const voiceRegion = String(req.query.voiceRegion || "").trim();
     const minFee = Number(req.query.minFee || 0);
     const maxFee = Number(req.query.maxFee || 0);
     const onlyMatchingSchedule = req.query.strictSchedule === "true";
@@ -1525,6 +1535,9 @@ const teacherDetailsController = async (req, res) => {
         andConditions.push({ teachingMode: { $in: [teachingMode, "both"] } });
       }
     }
+    if (voiceRegion && ["bac", "trung", "nam", "khac"].includes(voiceRegion)) {
+      andConditions.push({ voiceRegion });
+    }
     if (Number.isFinite(minFee) && minFee > 0) {
       andConditions.push({ hourlyRate: { $gte: minFee } });
     }
@@ -1563,6 +1576,12 @@ const teacherDetailsController = async (req, res) => {
         ratingAverage: teacher.ratingAverage || 0,
         ratingCount: teacher.ratingCount || 0,
         teachingMode: teacher.teachingMode || "both",
+        voiceIntroUrl: teacher.voiceIntroUrl || "",
+        voiceIntroDuration: teacher.voiceIntroDuration || 0,
+        voiceIntroTitle: teacher.voiceIntroTitle || "",
+        voiceRegion: teacher.voiceRegion || "",
+        facebookUrl: teacher.facebookPublic !== false ? teacher.facebookUrl || "" : "",
+        facebookPublic: teacher.facebookPublic !== false,
         availability: teacher.availability || [],
         daysOff: teacher.daysOff || [],
         bio: teacher.bio || "",
@@ -1663,6 +1682,12 @@ async function buildTeacherDetailPayload(teacherid, studentId) {
     ratingAverage: teacher.ratingAverage || 0,
     ratingCount: teacher.ratingCount || 0,
     teachingMode: teacher.teachingMode || "both",
+    voiceIntroUrl: teacher.voiceIntroUrl || "",
+    voiceIntroDuration: teacher.voiceIntroDuration || 0,
+    voiceIntroTitle: teacher.voiceIntroTitle || "",
+    voiceRegion: teacher.voiceRegion || "",
+    facebookUrl: teacher.facebookPublic !== false ? teacher.facebookUrl || "" : "",
+    facebookPublic: teacher.facebookPublic !== false,
     availability: teacher.availability || [],
     daysOff: teacher.daysOff || [],
     isAcceptingStudents: teacher.isAcceptingStudents !== false,

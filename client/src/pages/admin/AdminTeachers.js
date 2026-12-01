@@ -3,9 +3,11 @@ import { Modal, Pagination, Tag } from "antd";
 import dayjs from "dayjs";
 import toast from "react-hot-toast";
 import Layout from "../../components/Layout";
-import { apiRequest } from "../../utils/api";
+import { apiRequest, resolveAssetUrl } from "../../utils/api";
 import {
+  giongNoiTiengViet,
   hinhThucDayTiengViet,
+  mauTrangThaiDuyet,
   mauTrangThaiLichHen,
   trangThaiDuyetTiengViet,
   trangThaiTiengViet,
@@ -19,7 +21,13 @@ function AdminTeachers() {
   const [status, setStatus] = useState("all");
   const [loading, setLoading] = useState(true);
   const [detailModal, setDetailModal] = useState({ open: false, data: null, loading: false });
-  const [rejectModal, setRejectModal] = useState({ open: false, teacherId: null, reason: "" });
+  const [rejectModal, setRejectModal] = useState({
+    open: false,
+    teacherId: null,
+    nextStatus: "rejected",
+    reason: "",
+  });
+  const [verifyingCertIdx, setVerifyingCertIdx] = useState(-1);
 
   const fetchTeachers = async (page = 1) => {
     setLoading(true);
@@ -79,24 +87,51 @@ function AdminTeachers() {
     }
   };
 
-  const handleApproval = async (teacherId, nextStatus, rejectionReason = "") => {
+  const handleApproval = async (teacherId, nextStatus, reasonText = "") => {
+    const body = { approvalStatus: nextStatus };
+    if (nextStatus === "rejected") body.rejectionReason = reasonText;
+    else body.reviewNote = reasonText;
+
     const res = await apiRequest(`/api/v1/admin/teachers/${teacherId}/approval`, {
       method: "PATCH",
-      body: JSON.stringify({ approvalStatus: nextStatus, rejectionReason }),
+      body: JSON.stringify(body),
     });
     if (res.success) {
       toast.success(res.message);
-      setRejectModal({ open: false, teacherId: null, reason: "" });
+      setRejectModal({ open: false, teacherId: null, nextStatus: "rejected", reason: "" });
       fetchTeachers(pagination.page);
+      if (detailModal.open && detailModal.data?.teacher?._id === teacherId) {
+        openDetail(teacherId);
+      }
     } else {
       toast.error(res.message || "Không thể cập nhật duyệt hồ sơ");
     }
   };
 
+  const handleVerifyCertificate = async (teacherId, certIndex, approve) => {
+    setVerifyingCertIdx(certIndex);
+    try {
+      const res = await apiRequest(
+        `/api/v1/admin/teachers/${teacherId}/certificates/${certIndex}/verify`,
+        {
+          method: "POST",
+          body: JSON.stringify({ approve, recordOnChain: true }),
+        }
+      );
+      if (res.success) {
+        toast.success(res.message);
+        openDetail(teacherId);
+      } else {
+        toast.error(res.message || "Không thể xác minh chứng chỉ");
+      }
+    } finally {
+      setVerifyingCertIdx(-1);
+    }
+  };
+
   const renderApprovalTag = (value) => {
     const val = value || "approved";
-    const color = val === "approved" ? "green" : val === "rejected" ? "red" : "gold";
-    return <Tag color={color}>{trangThaiDuyetTiengViet(val)}</Tag>;
+    return <Tag color={mauTrangThaiDuyet(val)}>{trangThaiDuyetTiengViet(val)}</Tag>;
   };
 
   return (
@@ -118,10 +153,14 @@ function AdminTeachers() {
               value={approvalStatus}
               onChange={(e) => setApprovalStatus(e.target.value)}
             >
-              <option value="all">Tất cả duyệt hồ sơ</option>
-              <option value="approved">Đã duyệt</option>
-              <option value="pending">Chờ duyệt</option>
+              <option value="all">Tất cả trạng thái duyệt</option>
+              <option value="pending_review">Chờ Admin duyệt</option>
+              <option value="requires_update">Yêu cầu bổ sung</option>
+              <option value="pending_profile">Chờ hoàn thiện hồ sơ</option>
+              <option value="pending_email_verification">Chờ xác thực email</option>
+              <option value="approved">Đã phê duyệt</option>
               <option value="rejected">Đã từ chối</option>
+              <option value="suspended">Tạm khóa</option>
             </select>
           </div>
           <div className="col-6 col-md-3">
@@ -217,12 +256,33 @@ function AdminTeachers() {
                                 Duyệt
                               </button>
                             )}
+                            {tc.approvalStatus !== "requires_update" && (
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-outline-warning"
+                                onClick={() =>
+                                  setRejectModal({
+                                    open: true,
+                                    teacherId: tc._id,
+                                    nextStatus: "requires_update",
+                                    reason: "",
+                                  })
+                                }
+                              >
+                                Bổ sung
+                              </button>
+                            )}
                             {tc.approvalStatus !== "rejected" && (
                               <button
                                 type="button"
                                 className="btn btn-sm btn-outline-danger"
                                 onClick={() =>
-                                  setRejectModal({ open: true, teacherId: tc._id, reason: "" })
+                                  setRejectModal({
+                                    open: true,
+                                    teacherId: tc._id,
+                                    nextStatus: "rejected",
+                                    reason: "",
+                                  })
                                 }
                               >
                                 Từ chối
@@ -317,7 +377,94 @@ function AdminTeachers() {
                     <strong>Giới thiệu:</strong> {detailModal.data.teacher.bio}
                   </div>
                 )}
+                {detailModal.data.teacher.voiceIntroUrl && (
+                  <div className="col-12 mt-2 p-2 bg-light rounded border">
+                    <div className="small fw-semibold mb-1">
+                      Đoạn ghi âm giọng nói ({giongNoiTiengViet(detailModal.data.teacher.voiceRegion)}) —{" "}
+                      {detailModal.data.teacher.voiceIntroDuration || 0}s
+                    </div>
+                    <audio
+                      controls
+                      className="w-100"
+                      src={resolveAssetUrl(detailModal.data.teacher.voiceIntroUrl)}
+                    />
+                  </div>
+                )}
+                {detailModal.data.teacher.facebookUrl && (
+                  <div className="col-12">
+                    <strong>Facebook:</strong>{" "}
+                    <a
+                      href={detailModal.data.teacher.facebookUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {detailModal.data.teacher.facebookUrl}
+                    </a>{" "}
+                    ({detailModal.data.teacher.facebookPublic !== false ? "Công khai" : "Ẩn"})
+                  </div>
+                )}
+                {detailModal.data.teacher.experienceProof && (
+                  <div className="col-12">
+                    <strong>Minh chứng kinh nghiệm:</strong> {detailModal.data.teacher.experienceProof}
+                  </div>
+                )}
               </div>
+
+              <h6 className="fw-bold mt-3">
+                Bằng cấp & Chứng chỉ ({(detailModal.data.teacher.certificates || []).length})
+              </h6>
+              {(detailModal.data.teacher.certificates || []).length === 0 ? (
+                <p className="text-muted small">Chưa tải chứng chỉ nào.</p>
+              ) : (
+                <div className="list-group mb-3 small">
+                  {detailModal.data.teacher.certificates.map((cert, idx) => (
+                    <div
+                      key={idx}
+                      className="list-group-item d-flex flex-wrap justify-content-between align-items-center gap-2"
+                    >
+                      <div>
+                        <div className="fw-bold">
+                          {cert.title} {cert.issuer ? `— ${cert.issuer}` : ""} {cert.year ? `(${cert.year})` : ""}
+                        </div>
+                        <div className="d-flex flex-wrap gap-2 mt-1">
+                          <Tag color={cert.verificationStatus === "verified" ? "green" : cert.verificationStatus === "rejected" ? "red" : "gold"}>
+                            {cert.verificationStatus || "unverified"}
+                          </Tag>
+                          {cert.certCode && <Tag color="blue">{cert.certCode}</Tag>}
+                          {cert.fileUrl && (
+                            <a href={resolveAssetUrl(cert.fileUrl)} target="_blank" rel="noreferrer">
+                              Xem file gốc
+                            </a>
+                          )}
+                        </div>
+                        {cert.blockchainTxHash && (
+                          <div className="text-muted mt-1">
+                            On-chain Tx: <code>{cert.blockchainTxHash.slice(0, 18)}...</code>
+                          </div>
+                        )}
+                      </div>
+                      <div className="d-flex gap-1">
+                        <button
+                          type="button"
+                          disabled={verifyingCertIdx === idx}
+                          className="btn btn-sm btn-success"
+                          onClick={() => handleVerifyCertificate(detailModal.data.teacher._id, idx, true)}
+                        >
+                          {verifyingCertIdx === idx ? "Đang ghi..." : "Xác minh & Ghi Blockchain"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={verifyingCertIdx === idx}
+                          className="btn btn-sm btn-outline-danger"
+                          onClick={() => handleVerifyCertificate(detailModal.data.teacher._id, idx, false)}
+                        >
+                          Từ chối CC
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
 
               <h6 className="fw-bold mt-3">Lịch làm việc / Lịch rảnh</h6>
               {(detailModal.data.teacher.availability || []).length === 0 ? (
@@ -370,19 +517,27 @@ function AdminTeachers() {
       </Modal>
 
       <Modal
-        title="Từ chối hồ sơ gia sư"
+        title={
+          rejectModal.nextStatus === "requires_update"
+            ? "Yêu cầu Gia sư bổ sung hồ sơ"
+            : "Từ chối hồ sơ gia sư"
+        }
         open={rejectModal.open}
-        onCancel={() => setRejectModal({ open: false, teacherId: null, reason: "" })}
-        onOk={() => handleApproval(rejectModal.teacherId, "rejected", rejectModal.reason)}
-        okText="Xác nhận từ chối"
+        onCancel={() =>
+          setRejectModal({ open: false, teacherId: null, nextStatus: "rejected", reason: "" })
+        }
+        onOk={() =>
+          handleApproval(rejectModal.teacherId, rejectModal.nextStatus, rejectModal.reason)
+        }
+        okText="Xác nhận"
         cancelText="Hủy"
-        okButtonProps={{ danger: true }}
+        okButtonProps={{ danger: rejectModal.nextStatus === "rejected" }}
       >
-        <label className="form-label">Lý do từ chối (tùy chọn):</label>
+        <label className="form-label">Lý do / Yêu cầu bổ sung:</label>
         <textarea
           className="form-control"
           rows={3}
-          placeholder="Ví dụ: Vui lòng bổ sung bằng cấp và môn học giảng dạy..."
+          placeholder="Ví dụ: Vui lòng bổ sung bằng cấp, đoạn ghi âm và môn học giảng dạy..."
           value={rejectModal.reason}
           onChange={(e) => setRejectModal((prev) => ({ ...prev, reason: e.target.value }))}
         />

@@ -1,268 +1,184 @@
-import { thongBaoTiengViet } from "../utils/vi";
-import { apiRequest } from "../utils/api";
-import * as React from "react";
-import Avatar from "@mui/material/Avatar";
-import Button from "@mui/material/Button";
-import CssBaseline from "@mui/material/CssBaseline";
-import TextField from "@mui/material/TextField";
-import Alert from "@mui/material/Alert";
-import Select from "@material-ui/core/Select";
-import MenuItem from "@material-ui/core/MenuItem";
-import InputLabel from "@material-ui/core/InputLabel";
-import Link from "@mui/material/Link";
-import Grid from "@mui/material/Grid";
-import Box from "@mui/material/Box";
-import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
-import Typography from "@mui/material/Typography";
-import Container from "@mui/material/Container";
-import { createTheme, ThemeProvider } from "@mui/material/styles";
-import { useNavigate, useLocation, Link as RouterLink } from "react-router-dom";
+import React, { useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useDispatch } from "react-redux";
 import toast from "react-hot-toast";
-import { useState } from "react";
+import AuthShell from "../components/AuthShell";
+import { apiRequest } from "../utils/api";
 import { setUser } from "../redux/userSlice";
-
-function Copyright(props) {
-  return (
-    <Typography variant="body2" color="text.secondary" align="center" {...props}>
-      {"Copyright © "}
-      <Link color="inherit" href="https://mui.com/">
-        Hệ thống đặt lịch hẹn giảng viên
-      </Link>{" "}
-      {new Date().getFullYear()}
-      {"."}
-    </Typography>
-  );
-}
-
-const defaultTheme = createTheme();
+import { thongBaoTiengViet } from "../utils/vi";
 
 function Login() {
   const location = useLocation();
-  const [email, setEmail] = useState(location.state?.email || "");
-  const [isLoading, setIsLoading] = useState(false);
-  const [isValid, setIsValid] = useState(true);
-  const [role, setRole] = useState("");
-  const [verificationEmail, setVerificationEmail] = useState("");
-  const [isResending, setIsResending] = useState(false);
-
   const navigate = useNavigate();
   const dispatch = useDispatch();
 
-  const handleChange = (event) => {
-    setRole(event.target.value);
-  };
+  const [email, setEmail] = useState(
+    () => location.state?.email || localStorage.getItem("rememberedLoginEmail") || ""
+  );
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [rememberMe, setRememberMe] = useState(() =>
+    Boolean(localStorage.getItem("rememberedLoginEmail"))
+  );
+  const [isLoading, setIsLoading] = useState(false);
 
-  const validateEmail = (val) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val);
-
-  const handleEmailChange = (event) => {
-    const newEmail = event.target.value;
-    setEmail(newEmail);
-    if (newEmail.trim().toLowerCase() !== verificationEmail.toLowerCase()) {
-      setVerificationEmail("");
-    }
-    setIsValid(validateEmail(newEmail));
-  };
-
-  const handleSubmit = async (event) => {
-    event.preventDefault();
-    const formData = new FormData(event.currentTarget);
-    const data = Object.fromEntries(formData.entries());
-    if (!data.role) {
-      toast.error("Vui lòng chọn vai trò", { id: "login-error" });
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    const cleanEmail = email.trim();
+    if (!cleanEmail || !password) {
+      toast.error("Vui lòng nhập đầy đủ email và mật khẩu");
       return;
     }
 
     setIsLoading(true);
     try {
-      const responseData = await apiRequest("/api/v1/user/login", {
+      const res = await apiRequest("/api/v1/user/login", {
         method: "POST",
-        body: JSON.stringify(data),
+        body: JSON.stringify({ email: cleanEmail, password }),
       });
-      if (responseData.success && responseData.data?.token) {
-        localStorage.setItem("token", responseData.data.token);
+
+      if (res.requiresEmailVerification) {
+        toast.error(res.message || "Tài khoản chưa xác thực email");
+        navigate("/verify-email", {
+          state: {
+            email: res.email || cleanEmail,
+          },
+        });
+        return;
+      }
+
+      if (res.success && res.data?.token) {
+        if (rememberMe) {
+          localStorage.setItem("rememberedLoginEmail", cleanEmail);
+        } else {
+          localStorage.removeItem("rememberedLoginEmail");
+        }
+        localStorage.setItem("token", res.data.token);
         dispatch(setUser(null));
-        toast.dismiss("login-error");
-        toast.success("Đăng nhập thành công", { id: "login-success" });
-        navigate(data.role === "teacher" ? "/teacher/dashboard" : "/home", {
-          replace: true,
-        });
-      } else if (responseData.requiresEmailVerification) {
-        const targetEmail = responseData.email || data.email;
-        const details = responseData.data || null;
-        setVerificationEmail(targetEmail);
-        sessionStorage.setItem("pendingVerificationEmail", targetEmail);
-        if (details?.expiresAt) {
-          sessionStorage.setItem("emailVerificationExpiresAt", details.expiresAt);
+        toast.success("Đăng nhập thành công!");
+
+        if (res.data.role === "teacher") {
+          if (res.data.teacherApprovalStatus !== "approved") {
+            navigate("/teacher/onboarding", { replace: true });
+          } else {
+            navigate("/teacher/dashboard", { replace: true });
+          }
+        } else {
+          navigate("/home", { replace: true });
         }
-        if (details?.resendAvailableAt) {
-          sessionStorage.setItem(
-            "emailVerificationResendAvailableAt",
-            details.resendAvailableAt
-          );
-        }
-        toast.dismiss("login-error");
       } else {
-        toast.error(thongBaoTiengViet(responseData.message), {
-          id: "login-error",
-        });
+        toast.error(thongBaoTiengViet(res.message));
       }
     } catch (error) {
-      toast.error("Không thể kết nối máy chủ", { id: "login-error" });
+      toast.error("Không thể kết nối máy chủ");
     } finally {
       setIsLoading(false);
     }
   };
 
-  const handleResendVerification = async () => {
-    if (!verificationEmail || isResending) return;
-    setIsResending(true);
-    try {
-      const responseData = await apiRequest("/api/v1/user/resend-verification", {
-        method: "POST",
-        body: JSON.stringify({ email: verificationEmail }),
-      });
-      if (!responseData.success) {
-        toast.error(thongBaoTiengViet(responseData.message), {
-          id: "login-error",
-        });
-        return;
-      }
-
-      const details = responseData.data || {};
-      if (details.expiresAt) {
-        sessionStorage.setItem("emailVerificationExpiresAt", details.expiresAt);
-      }
-      if (details.resendAvailableAt) {
-        sessionStorage.setItem(
-          "emailVerificationResendAvailableAt",
-          details.resendAvailableAt
-        );
-      }
-      toast.success(responseData.message, { id: "login-success" });
-      navigate("/verify-email", {
-        state: {
-          email: verificationEmail,
-          expiresAt: details.expiresAt,
-          resendAvailableAt: details.resendAvailableAt,
-        },
-      });
-    } catch (error) {
-      toast.error("Không thể kết nối máy chủ", { id: "login-error" });
-    } finally {
-      setIsResending(false);
-    }
-  };
-
   return (
-    <ThemeProvider theme={defaultTheme}>
-      <Container component="main" maxWidth="xs">
-        <CssBaseline />
-        <Box
-          sx={{
-            marginTop: 8,
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-          }}
-        >
-          <Avatar sx={{ m: 1, bgcolor: "secondary.main" }}>
-            <LockOutlinedIcon />
-          </Avatar>
-          <Typography component="h1" variant="h5">
-            Đăng nhập
-          </Typography>
-          {verificationEmail && (
-            <Alert
-              severity="warning"
-              sx={{ mt: 2, width: "100%", alignItems: "center" }}
-              action={
-                <Button
-                  color="inherit"
-                  size="small"
-                  onClick={handleResendVerification}
-                  disabled={isResending}
-                >
-                  {isResending ? "Đang gửi..." : "Gửi lại mã"}
-                </Button>
-              }
-            >
-              Tài khoản chưa xác thực email. Hãy gửi mã đến{" "}
-              <strong>{verificationEmail}</strong> để tiếp tục.
-            </Alert>
-          )}
-          <Box component="form" onSubmit={handleSubmit} noValidate sx={{ mt: 1 }}>
-            <TextField
-              margin="normal"
-              required
-              fullWidth
-              id="email"
-              label="Địa chỉ email"
-              name="email"
-              type="email"
-              value={email}
-              autoComplete="email"
-              autoFocus
-              onChange={handleEmailChange}
-              error={!isValid}
-              helperText={!isValid ? "Vui lòng nhập địa chỉ email hợp lệ" : ""}
-            />
-            <TextField
-              margin="normal"
-              required
-              fullWidth
-              name="password"
-              label="Mật khẩu"
-              type="password"
-              id="password"
-              autoComplete="current-password"
-            />
-            <InputLabel id="role-select-label" required className="mt-3">
-              Vai trò
-            </InputLabel>
-            <Select
-              labelId="role-select-label"
-              id="role-select"
-              name="role"
-              value={role}
-              required
-              fullWidth
-              onChange={handleChange}
-              sx={{ height: "40px" }}
-            >
-              <MenuItem value="student">Sinh viên</MenuItem>
-              <MenuItem value="teacher">Giảng viên</MenuItem>
-            </Select>
+    <AuthShell>
+      <div>
+        <h2 className="h3 fw-bold mb-1" style={{ color: "#0b1f3f" }}>
+          Đăng nhập tài khoản
+        </h2>
+        <p className="text-muted small mb-4">
+          Đăng nhập bằng email duy nhất của bạn cho Sinh viên hoặc Gia sư.
+        </p>
 
-            <Button
-              type="submit"
-              fullWidth
-              variant="contained"
-              disabled={isLoading}
-              sx={{ mt: 3, mb: 2 }}
-            >
-              {isLoading ? "Đang đăng nhập..." : "Đăng nhập"}
-            </Button>
-            <Grid container justifyContent="space-between">
-              <Grid item>
-                <RouterLink
-                  to="/admin/login"
-                  style={{ fontSize: "0.85rem", textDecoration: "none", color: "#475569" }}
-                >
-                  Đăng nhập Quản trị viên
-                </RouterLink>
-              </Grid>
-              <Grid item>
-                <RouterLink to="/register" style={{ fontSize: "0.875rem" }}>
-                  Chưa có tài khoản? Đăng ký
-                </RouterLink>
-              </Grid>
-            </Grid>
-          </Box>
-        </Box>
-        <Copyright sx={{ mt: 8, mb: 4 }} />
-      </Container>
-    </ThemeProvider>
+        <form onSubmit={handleSubmit}>
+          <div className="mb-3">
+            <label htmlFor="login-email" className="form-label fw-semibold small">
+              Địa chỉ email *
+            </label>
+            <div className="input-group">
+              <span className="input-group-text bg-light">
+                <i className="ri-mail-line text-primary" />
+              </span>
+              <input
+                id="login-email"
+                type="email"
+                className="form-control form-control-lg"
+                placeholder="nhapemail@example.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+                autoFocus
+              />
+            </div>
+          </div>
+
+          <div className="mb-3">
+            <label htmlFor="login-password" className="form-label fw-semibold small">
+              Mật khẩu *
+            </label>
+            <div className="input-group">
+              <span className="input-group-text bg-light">
+                <i className="ri-lock-password-line text-primary" />
+              </span>
+              <input
+                id="login-password"
+                type={showPassword ? "text" : "password"}
+                className="form-control form-control-lg"
+                placeholder="Nhập mật khẩu"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+              />
+              <button
+                type="button"
+                className="btn btn-outline-secondary"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label="Hiện hoặc ẩn mật khẩu"
+              >
+                <i className={showPassword ? "ri-eye-off-line" : "ri-eye-line"} />
+              </button>
+            </div>
+          </div>
+
+          <div className="d-flex justify-content-between align-items-center mb-4">
+            <div className="form-check">
+              <input
+                id="remember-me"
+                type="checkbox"
+                className="form-check-input"
+                checked={rememberMe}
+                onChange={(e) => setRememberMe(e.target.checked)}
+              />
+              <label htmlFor="remember-me" className="form-check-label small">
+                Ghi nhớ email đăng nhập
+              </label>
+            </div>
+            <Link to="/forgot-password" className="small text-decoration-none fw-medium">
+              Quên mật khẩu?
+            </Link>
+          </div>
+
+          <button
+            type="submit"
+            disabled={isLoading}
+            className="btn btn-primary btn-lg w-100 fw-semibold shadow-sm"
+          >
+            {isLoading ? "Đang đăng nhập..." : "Đăng nhập"}
+          </button>
+        </form>
+
+        <div className="mt-4 pt-3 border-top d-flex flex-column gap-2 text-center small">
+          <div>
+            Chưa có tài khoản?{" "}
+            <Link to="/register" className="fw-semibold text-decoration-none">
+              Đăng ký ngay
+            </Link>
+          </div>
+          <div>
+            <Link to="/admin/login" className="text-secondary text-decoration-none">
+              <i className="ri-shield-keyhole-line me-1" />
+              Đăng nhập Quản trị viên (riêng biệt)
+            </Link>
+          </div>
+        </div>
+      </div>
+    </AuthShell>
   );
 }
 

@@ -15,6 +15,9 @@ function Profile() {
   const dispatch = useDispatch();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [roleSwitching, setRoleSwitching] = useState(false);
+  const [pwdForm, setPwdForm] = useState({ currentPassword: "", newPassword: "" });
+  const [changingPwd, setChangingPwd] = useState(false);
 
   const [form, setForm] = useState({
     name: "",
@@ -167,6 +170,7 @@ function Profile() {
           <div className="spinner-border text-primary" role="status" />
         </div>
       ) : (
+        <>
         <form onSubmit={handleSave} className="row g-4">
           <div className="col-12 col-lg-4">
             <div className="panel-card text-center h-100">
@@ -383,10 +387,106 @@ function Profile() {
                 <Link to="/survey" className="btn btn-outline-primary">
                   Chuyển đến Khảo sát phân tích Tag
                 </Link>
+                <Link to="/blockchain-wallet" className="btn btn-outline-dark">
+                  Ví Blockchain & MetaMask
+                </Link>
               </div>
             </div>
           </div>
         </form>
+
+        <div className="row g-3 mt-3">
+          <div className="col-md-6">
+            <div className="panel-card h-100">
+              <h6 className="fw-bold mb-2">Tài khoản Đa vai trò (1 Email)</h6>
+              <p className="small text-muted">
+                Hệ thống cho phép một email sử dụng song song vai trò Sinh viên và Gia sư (hồ sơ gia sư cần được Admin duyệt trước khi giảng dạy).
+              </p>
+              <div className="d-flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={roleSwitching}
+                  className="btn btn-sm btn-outline-primary"
+                  onClick={async () => {
+                    setRoleSwitching(true);
+                    try {
+                      const hasTeacher = (user?.roles || []).includes("teacher");
+                      const res = hasTeacher
+                        ? await apiRequest("/api/v1/user/switch-role", {
+                            method: "POST",
+                            body: JSON.stringify({ targetRole: "teacher" }),
+                          })
+                        : await apiRequest("/api/v1/user/request-role", {
+                            method: "POST",
+                            body: JSON.stringify({ targetRole: "teacher" }),
+                          });
+                      if (res.success && res.token) {
+                        localStorage.setItem("token", res.token);
+                        toast.success(res.message || "Đã chuyển sang vai trò Gia sư");
+                        window.location.href = "/teacher/onboarding";
+                      } else {
+                        toast.error(res.message || "Không thể chuyển vai trò");
+                      }
+                    } finally {
+                      setRoleSwitching(false);
+                    }
+                  }}
+                >
+                  {(user?.roles || []).includes("teacher")
+                    ? "Chuyển sang chế độ Gia sư"
+                    : "Đăng ký thêm vai trò Gia sư"}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="col-md-6">
+            <div className="panel-card h-100">
+              <h6 className="fw-bold mb-2">Đổi mật khẩu tài khoản</h6>
+              <div className="d-flex flex-column gap-2">
+                <input
+                  type="password"
+                  className="form-control form-control-sm"
+                  placeholder="Mật khẩu hiện tại"
+                  value={pwdForm.currentPassword}
+                  onChange={(e) => setPwdForm((p) => ({ ...p, currentPassword: e.target.value }))}
+                />
+                <input
+                  type="password"
+                  className="form-control form-control-sm"
+                  placeholder="Mật khẩu mới (ít nhất 8 ký tự, chữ hoa, chữ thường, số)"
+                  value={pwdForm.newPassword}
+                  onChange={(e) => setPwdForm((p) => ({ ...p, newPassword: e.target.value }))}
+                />
+                <button
+                  type="button"
+                  disabled={changingPwd}
+                  className="btn btn-sm btn-dark align-self-start"
+                  onClick={async () => {
+                    setChangingPwd(true);
+                    try {
+                      const res = await apiRequest("/api/v1/user/change-password", {
+                        method: "POST",
+                        body: JSON.stringify(pwdForm),
+                      });
+                      if (res.success) {
+                        toast.success(res.message);
+                        setPwdForm({ currentPassword: "", newPassword: "" });
+                      } else {
+                        toast.error(res.message);
+                      }
+                    } finally {
+                      setChangingPwd(false);
+                    }
+                  }}
+                >
+                  Cập nhật mật khẩu
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+        </>
       )}
     </Layout>
   );

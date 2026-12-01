@@ -1,29 +1,38 @@
 export const trangThaiTiengViet = (status) =>
   ({
     pending: "Chờ xác nhận",
+    confirmed: "Đã xác nhận",
     accepted: "Đã xác nhận",
     rejected: "Đã từ chối",
     cancelled: "Đã hủy",
     completed: "Đã hoàn thành",
+    no_show: "Vắng mặt",
+    disputed: "Tranh chấp",
   })[status] || status;
 
 export const mauTrangThaiLichHen = (status) =>
   ({
     pending: "warning",
+    confirmed: "primary",
     accepted: "primary",
     rejected: "danger",
     cancelled: "secondary",
     completed: "success",
+    no_show: "dark",
+    disputed: "danger",
   })[status] || "secondary";
 
 export const boLocTiengViet = (filter) =>
   ({
     all: "Tất cả",
     accepted: "Đã xác nhận",
+    confirmed: "Đã xác nhận",
     rejected: "Đã từ chối",
     pending: "Chờ xác nhận",
     completed: "Đã hoàn thành",
     cancelled: "Đã hủy",
+    no_show: "Vắng mặt",
+    disputed: "Tranh chấp",
   })[filter] || filter;
 
 export const vaiTroTiengViet = (role) =>
@@ -35,10 +44,36 @@ export const vaiTroTiengViet = (role) =>
 
 export const trangThaiDuyetTiengViet = (status) =>
   ({
-    pending: "Chờ duyệt",
-    approved: "Đã duyệt",
+    pending_email_verification: "Chờ xác thực email",
+    pending_profile: "Chờ hoàn thiện hồ sơ",
+    pending_review: "Chờ Admin duyệt",
+    requires_update: "Yêu cầu bổ sung",
+    pending: "Chờ Admin duyệt",
+    approved: "Đã phê duyệt",
     rejected: "Đã từ chối",
+    suspended: "Tạm khóa",
   })[status] || status;
+
+export const mauTrangThaiDuyet = (status) =>
+  ({
+    pending_email_verification: "default",
+    pending_profile: "orange",
+    pending_review: "gold",
+    requires_update: "volcano",
+    pending: "gold",
+    approved: "green",
+    rejected: "red",
+    suspended: "magenta",
+  })[status] || "default";
+
+export const giongNoiTiengViet = (region) =>
+  ({
+    bac: "Giọng Bắc",
+    trung: "Giọng Trung",
+    nam: "Giọng Nam",
+    khac: "Giọng khác",
+    "": "Chưa khai báo",
+  })[region || ""] || region;
 
 export const hinhThucDayTiengViet = (mode) =>
   ({
@@ -64,7 +99,7 @@ const thongBao = {
   "Login Successfull": "Đăng nhập thành công",
   "User not found": "Không tìm thấy người dùng",
   "Error getting user info": "Không thể tải thông tin người dùng",
-  "This slot is already booked": "Khung giờ này đã được đặt",
+  "This slot is already booked": "Khung giờ này đã có người đặt",
   "Appointment booking request sent successfully": "Đã gửi yêu cầu đặt lịch thành công",
   "Error booking appointment": "Không thể đặt lịch hẹn",
   "Error getting teacher info": "Không thể tải thông tin giảng viên",

@@ -16,6 +16,7 @@ function Home() {
   const { user } = useSelector((state) => state.user);
   const navigate = useNavigate();
   const [dashboard, setDashboard] = useState(null);
+  const [weeklyTop, setWeeklyTop] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
@@ -28,12 +29,18 @@ function Home() {
     async function loadDashboard() {
       setIsLoading(true);
       try {
-        const res = await apiRequest("/api/v1/user/student/dashboard");
+        const [res, topRes] = await Promise.all([
+          apiRequest("/api/v1/user/student/dashboard"),
+          apiRequest("/api/v1/rankings/weekly-snapshots"),
+        ]);
         if (!active) return;
         if (res.success && res.data) {
           setDashboard(res.data);
         } else {
           toast.error(res.message || "Không thể tải bảng điều khiển");
+        }
+        if (topRes.success && Array.isArray(topRes.data) && topRes.data[0]) {
+          setWeeklyTop(topRes.data[0]);
         }
       } catch (error) {
         if (active) toast.error("Lỗi kết nối khi tải trang chủ");
@@ -290,6 +297,17 @@ function Home() {
             <div className="col-12 col-lg-6">
               <div className="panel-card h-100">
                 <h5 className="fw-bold mb-3">Hoạt động gần đây</h5>
+                {weeklyTop && (
+                  <div className="alert alert-primary d-flex justify-content-between align-items-center py-2 mb-3 small">
+                    <div>
+                      <strong>🏆 Top Gia sư {weeklyTop.weekLabel}:</strong>{" "}
+                      {(weeklyTop.topTutors || []).map((t) => `#${t.rank} ${t.teacherName}`).join(" • ")}
+                    </div>
+                    <Link to="/top-tutors" className="btn btn-sm btn-primary flex-shrink-0 ms-2">
+                      Xem BXH
+                    </Link>
+                  </div>
+                )}
                 {recentActivities.length === 0 ? (
                   <p className="text-muted mb-0">Chưa có hoạt động đặt lịch nào.</p>
                 ) : (

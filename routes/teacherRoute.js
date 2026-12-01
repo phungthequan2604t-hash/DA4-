@@ -1,8 +1,9 @@
 const express = require("express");
 const router = express.Router();
 const authMiddleware = require("../middlewares/authMiddleware.js");
-const teacherAuth = require("../middlewares/teacherauth.js");
+const { teacherAuth, approvedTeacherAuth } = require("../middlewares/teacherauth.js");
 const {
+  roomList,
   getTeacherDashboardController,
   getTeacherProfileController,
   updateTeacherProfileController,
@@ -11,16 +12,41 @@ const {
   getTeacherTagsController,
   updateTeacherTagsController,
   getTeacherByIdCompatController,
+  submitTeacherReviewController,
+  getTeacherReviewsListController,
+  replyToReviewController,
+  createTeacherStudentReviewController,
 } = require("../controllers/teacherCtrl.js");
 
-router.get("/rooms", authMiddleware, teacherAuth, require("../controllers/teacherCtrl").roomList);
+router.get("/rooms", authMiddleware, teacherAuth, roomList);
 router.get("/dashboard", authMiddleware, teacherAuth, getTeacherDashboardController);
 router.get("/profile", authMiddleware, teacherAuth, getTeacherProfileController);
 router.put("/profile", authMiddleware, teacherAuth, updateTeacherProfileController);
-router.get("/appointments", authMiddleware, teacherAuth, getTeacherAppointmentsController);
-router.put("/appointments/:id", authMiddleware, teacherAuth, updateTeacherAppointmentStatusController);
+router.post("/submit-review", authMiddleware, teacherAuth, submitTeacherReviewController);
 router.get("/tags", authMiddleware, teacherAuth, getTeacherTagsController);
 router.put("/tags", authMiddleware, teacherAuth, updateTeacherTagsController);
+
+router.get("/appointments", authMiddleware, teacherAuth, getTeacherAppointmentsController);
+router.put(
+  "/appointments/:id",
+  authMiddleware,
+  approvedTeacherAuth,
+  updateTeacherAppointmentStatusController
+);
+
+router.get("/reviews", authMiddleware, teacherAuth, getTeacherReviewsListController);
+router.post(
+  "/reviews/:id/reply",
+  authMiddleware,
+  approvedTeacherAuth,
+  replyToReviewController
+);
+router.post(
+  "/student-reviews",
+  authMiddleware,
+  approvedTeacherAuth,
+  createTeacherStudentReviewController
+);
 
 router.post("/get-teacher-by-id", authMiddleware, teacherAuth, getTeacherByIdCompatController);
 

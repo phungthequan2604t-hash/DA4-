@@ -1,8 +1,17 @@
 const Teacher = require("../models/teacherModel.js");
 const Session = require("../models/sessionModel.js");
 const Student = require("../models/studentModel.js");
+const Admin = require("../models/adminModel.js");
 const Tag = require("../models/tagModel.js");
+const Review = require("../models/reviewModel.js");
 const Notification = require("../models/notificationModel.js");
+
+function isValidFacebookUrl(url) {
+  if (!url) return true;
+  return /^https?:\/\/(www\.|m\.|mbasic\.)?(facebook\.com|fb\.com)\/.+/i.test(
+    String(url).trim()
+  );
+}
 
 function normalizeStringArray(input) {
   if (Array.isArray(input)) {
@@ -131,10 +140,27 @@ const updateTeacherProfileController = async (req, res) => {
       experience,
       hourlyRate,
       teachingMode,
+      voiceIntroUrl,
+      voiceIntroDuration,
+      voiceIntroTitle,
+      voiceRegion,
+      facebookUrl,
+      facebookPublic,
+      daysOff,
+      isAcceptingStudents,
+      certificates,
+      experienceProof,
       bio,
       availability,
       tags,
     } = req.body;
+
+    if (facebookUrl !== undefined && String(facebookUrl).trim() && !isValidFacebookUrl(facebookUrl)) {
+      return res.status(400).send({
+        success: false,
+        message: "Đường dẫn Facebook không hợp lệ (ví dụ: https://www.facebook.com/ten_cua_ban)",
+      });
+    }
 
     if (name !== undefined && String(name).trim()) {
       teacher.name = String(name).trim();
@@ -151,6 +177,34 @@ const updateTeacherProfileController = async (req, res) => {
     }
     if (["online", "offline", "both", ""].includes(teachingMode)) {
       teacher.teachingMode = teachingMode;
+    }
+    if (voiceIntroUrl !== undefined) teacher.voiceIntroUrl = String(voiceIntroUrl).trim();
+    if (voiceIntroDuration !== undefined) {
+      const dur = Number(voiceIntroDuration);
+      teacher.voiceIntroDuration = Number.isFinite(dur) && dur >= 0 ? Math.round(dur) : 0;
+    }
+    if (voiceIntroTitle !== undefined) teacher.voiceIntroTitle = String(voiceIntroTitle).trim();
+    if (["bac", "trung", "nam", "khac", ""].includes(voiceRegion)) {
+      teacher.voiceRegion = voiceRegion;
+    }
+    if (facebookUrl !== undefined) teacher.facebookUrl = String(facebookUrl).trim();
+    if (typeof facebookPublic === "boolean") teacher.facebookPublic = facebookPublic;
+    if (daysOff !== undefined) teacher.daysOff = normalizeStringArray(daysOff);
+    if (typeof isAcceptingStudents === "boolean") {
+      teacher.isAcceptingStudents = isAcceptingStudents;
+    }
+    if (Array.isArray(certificates)) {
+      teacher.certificates = certificates
+        .filter((c) => c && String(c.title || "").trim())
+        .map((c) => ({
+          title: String(c.title).trim(),
+          issuer: String(c.issuer || "").trim(),
+          year: String(c.year || "").trim(),
+          fileUrl: String(c.fileUrl || "").trim(),
+        }));
+    }
+    if (experienceProof !== undefined) {
+      teacher.experienceProof = String(experienceProof).trim();
     }
     if (bio !== undefined) teacher.bio = String(bio).trim();
     if (availability !== undefined) {
@@ -231,7 +285,7 @@ const getTeacherAppointmentsController = async (req, res) => {
 
     const [items, total] = await Promise.all([
       Session.find(filter)
-        .populate("studentID", "name email phone studentCode major")
+        .populate("studentID", "name email phone studentCode major gradeLevel learningGoals learningTags")
         .sort({ scheduleDateTime: -1, createdAt: -1 })
         .skip(skip)
         .limit(limit)
@@ -256,9 +310,19 @@ const getTeacherAppointmentsController = async (req, res) => {
 
 const updateTeacherAppointmentStatusController = async (req, res) => {
   try {
+    const teacherDoc = await Teacher.findById(req.user.id).select(
+      "name approvalStatus isBlocked"
+    );
+    if (!teacherDoc || teacherDoc.isBlocked || teacherDoc.approvalStatus !== "approved") {
+      return res.status(403).send({
+        success: false,
+        message: "Hồ sơ Gia sư chưa được duyệt nên không thể xử lý lịch hẹn",
+      });
+    }
+
     const appointmentId = req.params.id || req.body._id;
-    const { status } = req.body;
-    const allowedStatuses = ["accepted", "rejected", "completed", "cancelled"];
+    const { status, rejectReason } = req.body;
+    const allowedStatuses = ["confirmed", "accepted", "rejected", "completed", "cancelled"];
 
     if (!allowedStatuses.includes(status)) {
       return res.status(400).send({
@@ -282,35 +346,50 @@ const updateTeacherAppointmentStatusController = async (req, res) => {
       });
     }
 
-    appointment.status = status;
+    const normalizedStatus = status === "confirmed" ? "accepted" : status;
+    appointment.status = normalizedStatus;
+    if (normalizedStatus === "rejected") {
+      appointment.rejectReason = String(rejectReason || "").trim();
+    }
+    if (normalizedStatus === "completed") {
+      appointment.teacherConfirmedComplete = true;
+    }
+    appointment.statusHistory.push({
+      status: normalizedStatus,
+      changedByRole: "teacher",
+      changedById: String(req.user.id),
+      reason: String(rejectReason || "").trim(),
+      changedAt: new Date(),
+    });
     await require("../utils/fish").saveAppointment(appointment);
 
-    const teacher = await Teacher.findById(req.user.id).select("name").lean();
     const statusMessages = {
       accepted: {
         title: "Lịch hẹn đã được xác nhận",
-        message: `Giảng viên ${teacher?.name || ""} đã xác nhận lịch hẹn lúc ${appointment.scheduleDateTime}.`,
+        message: `Giảng viên ${teacherDoc.name || ""} đã xác nhận lịch hẹn lúc ${appointment.scheduleDateTime}.`,
       },
       rejected: {
         title: "Lịch hẹn đã bị từ chối",
-        message: `Giảng viên ${teacher?.name || ""} đã từ chối lịch hẹn lúc ${appointment.scheduleDateTime}.`,
+        message: `Giảng viên ${teacherDoc.name || ""} đã từ chối lịch hẹn lúc ${appointment.scheduleDateTime}${
+          appointment.rejectReason ? `. Lý do: ${appointment.rejectReason}` : "."
+        }`,
       },
       completed: {
         title: "Buổi học đã hoàn thành",
-        message: `Buổi học với giảng viên ${teacher?.name || ""} đã hoàn thành. Bạn có thể gửi đánh giá ngay.`,
+        message: `Buổi học với giảng viên ${teacherDoc.name || ""} đã hoàn thành. Bạn có thể xác nhận và gửi đánh giá ngay.`,
       },
       cancelled: {
         title: "Lịch hẹn đã bị hủy",
-        message: `Giảng viên ${teacher?.name || ""} đã hủy lịch hẹn lúc ${appointment.scheduleDateTime}.`,
+        message: `Giảng viên ${teacherDoc.name || ""} đã hủy lịch hẹn lúc ${appointment.scheduleDateTime}.`,
       },
     };
 
-    if (statusMessages[status]) {
+    if (statusMessages[normalizedStatus]) {
       await Notification.create({
         recipientId: appointment.studentID,
         recipientRole: "student",
-        title: statusMessages[status].title,
-        message: statusMessages[status].message,
+        title: statusMessages[normalizedStatus].title,
+        message: statusMessages[normalizedStatus].message,
         type: "appointment",
         relatedId: appointment._id,
       });
@@ -458,6 +537,214 @@ const getTeacherByIdCompatController = async (req, res) => {
   }
 };
 
+const submitTeacherReviewController = async (req, res) => {
+  try {
+    const teacher = await Teacher.findById(req.user.id);
+    if (!teacher) {
+      return res.status(404).send({ success: false, message: "Không tìm thấy hồ sơ gia sư" });
+    }
+    if (!teacher.isEmailVerified) {
+      return res.status(400).send({
+        success: false,
+        message: "Vui lòng xác thực email trước khi gửi hồ sơ xét duyệt",
+      });
+    }
+
+    const missing = [];
+    if (!String(teacher.name || "").trim()) missing.push("Họ tên");
+    if (!String(teacher.avatar || "").trim()) missing.push("Ảnh đại diện");
+    if (!String(teacher.phone || "").trim()) missing.push("Số điện thoại");
+    if (!Array.isArray(teacher.subjects) || teacher.subjects.length === 0) {
+      missing.push("Môn học giảng dạy");
+    }
+    if (!String(teacher.degree || "").trim()) missing.push("Trình độ học vấn");
+    if (!String(teacher.speciality || "").trim()) missing.push("Chuyên môn");
+    if (!String(teacher.experience || "").trim()) missing.push("Kinh nghiệm giảng dạy");
+    if (!String(teacher.bio || "").trim()) missing.push("Giới thiệu bản thân");
+    if (!teacher.hourlyRate || teacher.hourlyRate <= 0) missing.push("Học phí");
+    if (!String(teacher.teachingMode || "").trim()) missing.push("Hình thức dạy");
+    if (!Array.isArray(teacher.availability) || teacher.availability.length === 0) {
+      missing.push("Lịch rảnh");
+    }
+    if (!Array.isArray(teacher.certificates) || teacher.certificates.length === 0) {
+      missing.push("Bằng cấp / Chứng chỉ chuyên môn");
+    }
+
+    if (missing.length > 0) {
+      return res.status(400).send({
+        success: false,
+        message: `Vui lòng bổ sung đầy đủ thông tin trước khi gửi duyệt: ${missing.join(", ")}`,
+        missingFields: missing,
+      });
+    }
+
+    teacher.approvalStatus = "pending_review";
+    teacher.submittedAt = new Date();
+    teacher.rejectionReason = "";
+    teacher.reviewNote = "";
+    await teacher.save();
+
+    const admins = await Admin.find({ isActive: true }).select("_id").lean();
+    if (admins.length > 0) {
+      await Notification.insertMany(
+        admins.map((a) => ({
+          recipientId: a._id,
+          recipientRole: "admin",
+          title: "Hồ sơ gia sư mới chờ xét duyệt",
+          message: `Gia sư ${teacher.name} (${teacher.email}) đã hoàn thiện hồ sơ và gửi yêu cầu xét duyệt.`,
+          type: "approval",
+          relatedId: teacher._id,
+        }))
+      );
+    }
+
+    return res.status(200).send({
+      success: true,
+      message: "Đã gửi hồ sơ gia sư chờ Quản trị viên xét duyệt!",
+      data: { approvalStatus: teacher.approvalStatus, submittedAt: teacher.submittedAt },
+    });
+  } catch (error) {
+    return res.status(500).send({
+      success: false,
+      message: "Không thể gửi hồ sơ xét duyệt",
+    });
+  }
+};
+
+const getTeacherReviewsListController = async (req, res) => {
+  try {
+    const reviews = await Review.find({
+      teacherID: req.user.id,
+      reviewerRole: "student",
+      isHidden: { $ne: true },
+    })
+      .populate("studentID", "name email avatar")
+      .sort({ createdAt: -1 })
+      .lean();
+    return res.status(200).send({ success: true, data: reviews });
+  } catch (error) {
+    return res.status(500).send({
+      success: false,
+      message: "Không thể tải danh sách đánh giá",
+    });
+  }
+};
+
+const replyToReviewController = async (req, res) => {
+  try {
+    const teacher = await Teacher.findById(req.user.id).select("name approvalStatus");
+    if (!teacher || teacher.approvalStatus !== "approved") {
+      return res.status(403).send({
+        success: false,
+        message: "Chỉ gia sư đã được duyệt mới có thể phản hồi đánh giá",
+      });
+    }
+
+    const replyText = String(req.body.reply || "").trim();
+    if (!replyText) {
+      return res.status(400).send({
+        success: false,
+        message: "Vui lòng nhập nội dung phản hồi",
+      });
+    }
+
+    const review = await Review.findById(req.params.id);
+    if (!review || String(review.teacherID) !== String(req.user.id)) {
+      return res.status(404).send({
+        success: false,
+        message: "Không tìm thấy đánh giá thuộc về bạn",
+      });
+    }
+
+    review.teacherReply = replyText;
+    review.teacherRepliedAt = new Date();
+    await review.save();
+
+    await Notification.create({
+      recipientId: review.studentID,
+      recipientRole: "student",
+      title: "Gia sư đã phản hồi đánh giá của bạn",
+      message: `Gia sư ${teacher.name} đã phản hồi: "${replyText.slice(0, 80)}"`,
+      type: "review",
+      relatedId: review._id,
+    });
+
+    return res.status(200).send({
+      success: true,
+      message: "Đã gửi phản hồi đánh giá",
+      data: review,
+    });
+  } catch (error) {
+    return res.status(500).send({
+      success: false,
+      message: "Không thể gửi phản hồi đánh giá",
+    });
+  }
+};
+
+const createTeacherStudentReviewController = async (req, res) => {
+  try {
+    const teacherId = req.user.id;
+    const { sessionID, rating, comment } = req.body;
+    const numericRating = Number(rating);
+
+    if (!sessionID || !Number.isFinite(numericRating) || numericRating < 1 || numericRating > 5) {
+      return res.status(400).send({
+        success: false,
+        message: "Vui lòng chọn điểm đánh giá từ 1 đến 5",
+      });
+    }
+
+    const session = await Session.findById(sessionID);
+    if (!session || String(session.teacherID) !== String(teacherId)) {
+      return res.status(404).send({
+        success: false,
+        message: "Không tìm thấy buổi học của bạn",
+      });
+    }
+    if (session.status !== "completed") {
+      return res.status(400).send({
+        success: false,
+        message: "Chỉ có thể đánh giá sinh viên sau khi buổi học hoàn thành",
+      });
+    }
+
+    const existing = await Review.findOne({
+      sessionID: session._id,
+      reviewerRole: "teacher",
+    });
+    if (existing || session.isStudentReviewed) {
+      return res.status(409).send({
+        success: false,
+        message: "Bạn đã đánh giá sinh viên ở buổi học này rồi",
+      });
+    }
+
+    const review = await Review.create({
+      sessionID: session._id,
+      reviewerRole: "teacher",
+      studentID: session.studentID,
+      teacherID: teacherId,
+      rating: numericRating,
+      comment: String(comment || "").trim(),
+    });
+
+    session.isStudentReviewed = true;
+    await session.save();
+
+    return res.status(201).send({
+      success: true,
+      message: "Đã gửi nhận xét đánh giá sinh viên",
+      data: review,
+    });
+  } catch (error) {
+    return res.status(500).send({
+      success: false,
+      message: "Không thể gửi đánh giá sinh viên",
+    });
+  }
+};
+
 module.exports = {
   getTeacherDashboardController,
   getTeacherProfileController,
@@ -467,6 +754,10 @@ module.exports = {
   getTeacherTagsController,
   updateTeacherTagsController,
   getTeacherByIdCompatController,
+  submitTeacherReviewController,
+  getTeacherReviewsListController,
+  replyToReviewController,
+  createTeacherStudentReviewController,
 };
 
 module.exports.roomList=roomList;

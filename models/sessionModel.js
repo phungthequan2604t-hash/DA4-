@@ -32,10 +32,35 @@ const sessionSchema = new mongoose.Schema(
     payPeriods: Number,
     fishHeld: Number,
     fishState: String,
+    priceVnd: {
+      type: Number,
+      default: 0,
+    },
+    paymentStatus: {
+      type: String,
+      enum: ["unpaid", "pending", "paid", "refunded"],
+      default: "unpaid",
+    },
+    paymentMethod: {
+      type: String,
+      default: "",
+    },
+    paymentOrderId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "payment_orders",
+      default: null,
+    },
     subject: {
       type: String,
       default: "",
     },
+    isTrial: { type: Boolean, default: false },
+    durationMinutes: { type: Number, min: 1, max: 720, default: 60 },
+    roomUrl: { type: String, default: "" },
+    attendance: { type: { startedAt: Date, studentJoinedAt: Date, endedAt: Date, studentConfirmedAt: Date, teacherConfirmedAt: Date }, default: () => ({}) },
+    lessonNotes: { type: String, default: "" },
+    learningRecordCreated: { type: Boolean, default: false },
+    trialReview: { rating: { type: Number, min: 1, max: 5 }, comment: { type: String, default: "" }, reviewedAt: Date },
     teachingMode: {
       type: String,
       default: "",

@@ -5,7 +5,12 @@ const reviewSchema = new mongoose.Schema(
     sessionID: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "sessions",
-      required: true,
+      default: null,
+    },
+    courseID: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "courses",
+      default: null,
     },
     reviewerRole: {
       type: String,
@@ -27,6 +32,13 @@ const reviewSchema = new mongoose.Schema(
       required: true,
       min: 1,
       max: 5,
+    },
+    criteria: {
+      teachingQuality: { type: Number, min: 1, max: 5, default: 5 },
+      communication: { type: Number, min: 1, max: 5, default: 5 },
+      attitude: { type: Number, min: 1, max: 5, default: 5 },
+      supportLevel: { type: Number, min: 1, max: 5, default: 5 },
+      effectiveness: { type: Number, min: 1, max: 5, default: 5 },
     },
     comment: {
       type: String,
@@ -56,9 +68,21 @@ const reviewSchema = new mongoose.Schema(
   }
 );
 
-reviewSchema.index({ sessionID: 1, reviewerRole: 1 }, { unique: true });
+reviewSchema.index(
+  { sessionID: 1, reviewerRole: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { sessionID: { $type: "objectId" } },
+  }
+);
+reviewSchema.index(
+  { courseID: 1, studentID: 1, reviewerRole: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { courseID: { $type: "objectId" } },
+  }
+);
 
 const reviewModel = mongoose.model("reviews", reviewSchema);
 
 module.exports = reviewModel;
-

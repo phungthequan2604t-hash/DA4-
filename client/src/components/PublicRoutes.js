@@ -10,7 +10,7 @@ function PublicRoutes({ children }) {
 
   if (token) {
     const role = user?.role || getRoleFromToken();
-    return <Navigate to={getHomePathByRole(role)} replace />;
+    return <Navigate to={getHomePathByRole(role, user)} replace />;
   }
 
   return children;

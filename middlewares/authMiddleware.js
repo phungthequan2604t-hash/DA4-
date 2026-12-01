@@ -3,6 +3,7 @@ const Student = require("../models/studentModel.js");
 const Teacher = require("../models/teacherModel.js");
 const Admin = require("../models/adminModel.js");
 const Account = require("../models/accountModel.js");
+const Parent = require("../models/parentModel.js");
 
 async function authMiddleware(req, res, next) {
   try {
@@ -33,6 +34,8 @@ async function authMiddleware(req, res, next) {
       );
     } else if (decoded.myRole === "admin") {
       profile = await Admin.findById(decoded.id).select("_id isActive");
+    } else if (decoded.myRole === "parent") {
+      profile = await Parent.findById(decoded.id).select("_id isActive accountId");
     }
 
     if (!profile) {
@@ -66,7 +69,7 @@ async function authMiddleware(req, res, next) {
       }
     }
 
-    if (decoded.myRole === "admin" && !profile.isActive) {
+    if ((decoded.myRole === "admin" || decoded.myRole === "parent") && profile.isActive === false) {
       return res.status(403).send({
         message: "Tài khoản quản trị viên đã bị vô hiệu hóa",
         success: false,

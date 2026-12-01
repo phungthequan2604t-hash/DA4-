@@ -30,6 +30,12 @@ export async function apiRequest(path, options = {}) {
   return { status: response.status, ...data };
 }
 
+export function resolveAssetUrl(url) {
+  if (!url) return "";
+  if (/^(https?:|data:|blob:)/i.test(url)) return url;
+  return `${API_BASE_URL}${url.startsWith("/") ? url : `/${url}`}`;
+}
+
 export function getRoleFromToken() {
   try {
     const token = localStorage.getItem("token");

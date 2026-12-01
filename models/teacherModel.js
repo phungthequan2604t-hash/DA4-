@@ -32,10 +32,24 @@ const availabilitySlotSchema = new mongoose.Schema(
 
 const certificateSchema = new mongoose.Schema(
   {
+    certCode: { type: String, default: "", trim: true },
     title: { type: String, required: true, trim: true },
     issuer: { type: String, default: "", trim: true },
     year: { type: String, default: "", trim: true },
     fileUrl: { type: String, default: "", trim: true },
+    documentHash: { type: String, default: "", trim: true },
+    verificationStatus: {
+      type: String,
+      enum: ["unverified", "pending_review", "verified", "rejected"],
+      default: "unverified",
+    },
+    blockchainTxHash: { type: String, default: "", lowercase: true, trim: true },
+    blockchainNetworkId: { type: Number, default: 0 },
+    blockchainNetworkName: { type: String, default: "" },
+    explorerTxUrl: { type: String, default: "" },
+    verifiedAt: { type: Date, default: null },
+    verifiedByAdminId: { type: mongoose.Schema.Types.ObjectId, ref: "admins", default: null },
+    verificationNote: { type: String, default: "", trim: true },
   },
   { _id: false }
 );
@@ -73,6 +87,31 @@ const teacherSchema = new mongoose.Schema(
     avatar: {
       type: String,
       default: "",
+    },
+    voiceIntroUrl: {
+      type: String,
+      default: "",
+    },
+    voiceIntroDuration: {
+      type: Number,
+      default: 0,
+    },
+    voiceIntroTitle: {
+      type: String,
+      default: "",
+    },
+    voiceRegion: {
+      type: String,
+      enum: ["bac", "trung", "nam", "khac", ""],
+      default: "",
+    },
+    facebookUrl: {
+      type: String,
+      default: "",
+    },
+    facebookPublic: {
+      type: Boolean,
+      default: true,
     },
     speciality: {
       type: String,
@@ -145,6 +184,7 @@ const teacherSchema = new mongoose.Schema(
         "pending_email_verification",
         "pending_profile",
         "pending_review",
+        "requires_update",
         "approved",
         "rejected",
         "suspended",

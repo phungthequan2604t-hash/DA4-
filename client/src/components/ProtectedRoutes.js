@@ -4,13 +4,24 @@ import { useDispatch, useSelector } from "react-redux";
 import { setUser } from "../redux/userSlice";
 import { apiRequest } from "../utils/api";
 
-function getHomePathByRole(role) {
+function getHomePathByRole(role, user) {
   if (role === "admin") return "/admin/dashboard";
-  if (role === "teacher") return "/teacher/dashboard";
+  if (role === "parent") return "/parent/requests";
+  if (role === "teacher") {
+    if (user?.approvalStatus && user.approvalStatus !== "approved") {
+      return "/teacher/onboarding";
+    }
+    return "/teacher/dashboard";
+  }
   return "/home";
 }
 
-function ProtectedRoute({ children, allowedRoles, redirectTo = "/login" }) {
+function ProtectedRoute({
+  children,
+  allowedRoles,
+  requireApprovedTeacher = false,
+  redirectTo = "/login",
+}) {
   const { user } = useSelector((state) => state.user);
   const navigate = useNavigate();
   const dispatch = useDispatch();
@@ -69,7 +80,15 @@ function ProtectedRoute({ children, allowedRoles, redirectTo = "/login" }) {
   }
 
   if (Array.isArray(allowedRoles) && !allowedRoles.includes(user.role)) {
-    return <Navigate to={getHomePathByRole(user.role)} replace />;
+    return <Navigate to={getHomePathByRole(user.role, user)} replace />;
+  }
+
+  if (
+    requireApprovedTeacher &&
+    user.role === "teacher" &&
+    user.approvalStatus !== "approved"
+  ) {
+    return <Navigate to="/teacher/onboarding" replace />;
   }
 
   return children;

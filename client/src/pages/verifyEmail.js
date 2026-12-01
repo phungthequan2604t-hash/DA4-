@@ -1,22 +1,10 @@
 import React, { useEffect, useState } from "react";
-import Avatar from "@mui/material/Avatar";
 import Alert from "@mui/material/Alert";
-import Box from "@mui/material/Box";
-import Button from "@mui/material/Button";
-import Container from "@mui/material/Container";
-import CssBaseline from "@mui/material/CssBaseline";
-import Grid from "@mui/material/Grid";
-import Link from "@mui/material/Link";
-import TextField from "@mui/material/TextField";
-import Typography from "@mui/material/Typography";
-import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
-import { createTheme, ThemeProvider } from "@mui/material/styles";
 import { Link as RouterLink, useLocation, useNavigate } from "react-router-dom";
 import toast from "react-hot-toast";
+import AuthShell from "../components/AuthShell";
 import { apiRequest } from "../utils/api";
 import { thongBaoTiengViet } from "../utils/vi";
-
-const defaultTheme = createTheme();
 
 function getStoredDate(stateValue, storageKey) {
   return stateValue || sessionStorage.getItem(storageKey) || "";
@@ -127,8 +115,8 @@ function VerifyEmail() {
       }
 
       const details = responseData.data || {};
-      if (details.otpCode) {
-        setCode(details.otpCode);
+      if (details.otpCode || details.devVerificationCode) {
+        setCode(details.otpCode || details.devVerificationCode);
       }
       setExpiresAt(details.expiresAt || "");
       setResendAvailableAt(details.resendAvailableAt || "");
@@ -153,102 +141,85 @@ function VerifyEmail() {
   if (!email) return null;
 
   return (
-    <ThemeProvider theme={defaultTheme}>
-      <Container component="main" maxWidth="xs">
-        <CssBaseline />
-        <Box
-          sx={{
-            mt: { xs: 5, sm: 8 },
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-          }}
-        >
-          <Avatar sx={{ m: 1, bgcolor: "secondary.main" }}>
-            <LockOutlinedIcon />
-          </Avatar>
-          <Typography component="h1" variant="h5" fontWeight={700}>
-            XÁC THỰC EMAIL
-          </Typography>
-          <Typography color="text.secondary" textAlign="center" sx={{ mt: 1 }}>
-            Mã xác thực đã được gửi đến email của bạn.
-          </Typography>
-          <Typography fontWeight={600} sx={{ mt: 0.5, wordBreak: "break-word" }}>
-            {email}
-          </Typography>
-          <Box
-            component="form"
-            onSubmit={handleVerify}
-            noValidate
-            sx={{ mt: 2, width: "100%" }}
-          >
-            {expiresIn > 0 ? (
-              <Alert severity="info" sx={{ mb: 2 }}>
-                Mã hết hạn sau <strong>{formatCountdown(expiresIn)}</strong>
-              </Alert>
-            ) : (
-              <Alert severity="warning" sx={{ mb: 2 }}>
-                Mã xác thực đã hết hạn hoặc chưa được gửi. Hãy yêu cầu mã mới.
-              </Alert>
-            )}
-            <TextField
-              autoFocus
-              required
-              fullWidth
+    <AuthShell>
+      <div>
+        <h2 className="h3 fw-bold mb-1" style={{ color: "#0b1f3f" }}>
+          Xác thực địa chỉ Email
+        </h2>
+        <p className="text-muted small mb-2">
+          Mã xác thực 6 chữ số đã được gửi đến email:
+        </p>
+        <div className="fw-semibold text-primary mb-3" style={{ wordBreak: "break-word" }}>
+          {email}
+        </div>
+
+        {expiresAt &&
+          (expiresIn > 0 ? (
+            <Alert severity="info" className="mb-3">
+              Mã hết hạn sau <strong>{formatCountdown(expiresIn)}</strong>
+            </Alert>
+          ) : (
+            <Alert severity="warning" className="mb-3">
+              Mã xác thực đã hết hạn hoặc chưa được gửi. Hãy yêu cầu mã mới.
+            </Alert>
+          ))}
+
+        {location.state?.otpCode && (
+          <div className="alert alert-info py-2 px-3 small mb-3">
+            Mã xác thực thử nghiệm (Dev Mode): <strong>{location.state.otpCode}</strong>
+          </div>
+        )}
+
+        <form onSubmit={handleVerify}>
+          <div className="mb-3">
+            <label htmlFor="verification-code" className="form-label fw-semibold small">
+              Mã OTP 6 chữ số *
+            </label>
+            <input
               id="verification-code"
-              label="Mã OTP 6 chữ số"
-              name="code"
+              type="text"
+              inputMode="numeric"
+              maxLength={6}
+              className="form-control form-control-lg text-center fw-bold"
+              style={{ letterSpacing: "0.45em" }}
+              placeholder="000000"
               value={code}
               onChange={(event) =>
                 setCode(event.target.value.replace(/\D/g, "").slice(0, 6))
               }
-              inputProps={{
-                inputMode: "numeric",
-                pattern: "[0-9]{6}",
-                maxLength: 6,
-                autoComplete: "one-time-code",
-                style: { letterSpacing: "0.45em", textAlign: "center" },
-              }}
+              autoFocus
             />
-            <Button
-              type="submit"
-              fullWidth
-              variant="contained"
-              disabled={isSubmitting || code.length !== 6}
-              sx={{ mt: 2, mb: 1 }}
-            >
-              {isSubmitting ? "Đang xác nhận..." : "Xác nhận"}
-            </Button>
-            <Button
-              fullWidth
-              variant="outlined"
-              onClick={handleResend}
-              disabled={isResending || resendIn > 0}
-            >
-              {isResending
-                ? "Đang gửi mã..."
-                : resendIn > 0
-                  ? `Gửi lại mã sau ${formatCountdown(resendIn)}`
-                  : "Gửi lại mã xác thực"}
-            </Button>
-            <Grid container justifyContent="center" sx={{ mt: 2 }}>
-              <Grid item>
-                <RouterLink to="/login" style={{ fontSize: "0.875rem" }}>
-                  Quay lại đăng nhập
-                </RouterLink>
-              </Grid>
-            </Grid>
-          </Box>
-        </Box>
-        <Typography variant="body2" color="text.secondary" align="center" sx={{ mt: 8 }}>
-          {"Copyright © "}
-          <Link color="inherit" href="https://mui.com/">
-            Hệ thống đặt lịch hẹn giảng viên
-          </Link>{" "}
-          {new Date().getFullYear()}.
-        </Typography>
-      </Container>
-    </ThemeProvider>
+          </div>
+
+          <button
+            type="submit"
+            disabled={isSubmitting || code.length !== 6}
+            className="btn btn-primary btn-lg w-100 fw-semibold mb-2"
+          >
+            {isSubmitting ? "Đang xác nhận..." : "Xác nhận mã OTP"}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleResend}
+            disabled={isResending || resendIn > 0}
+            className="btn btn-outline-primary w-100"
+          >
+            {isResending
+              ? "Đang gửi mã..."
+              : resendIn > 0
+              ? `Gửi lại mã sau ${formatCountdown(resendIn)}`
+              : "Gửi lại mã xác thực"}
+          </button>
+        </form>
+
+        <div className="mt-4 pt-3 border-top text-center small">
+          <RouterLink to="/login" className="text-decoration-none">
+            Quay lại trang Đăng nhập
+          </RouterLink>
+        </div>
+      </div>
+    </AuthShell>
   );
 }
 
