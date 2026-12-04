@@ -32,6 +32,13 @@ const availabilitySlotSchema = new mongoose.Schema(
 
 const certificateSchema = new mongoose.Schema(
   {
+    kind: { type: String, enum: ["degree", "certificate"], default: "certificate" },
+    level: String,
+    major: String,
+    serial: String,
+    issuedDate: String,
+    expiryDate: String,
+    history: { type: [mongoose.Schema.Types.Mixed], default: [] },
     certCode: { type: String, default: "", trim: true },
     title: { type: String, required: true, trim: true },
     issuer: { type: String, default: "", trim: true },
@@ -51,7 +58,7 @@ const certificateSchema = new mongoose.Schema(
     verifiedByAdminId: { type: mongoose.Schema.Types.ObjectId, ref: "admins", default: null },
     verificationNote: { type: String, default: "", trim: true },
   },
-  { _id: false }
+  { _id: true }
 );
 
 const teacherSchema = new mongoose.Schema(
@@ -215,8 +222,20 @@ const teacherSchema = new mongoose.Schema(
   },
   {
     timestamps: true,
+    optimisticConcurrency: true,
   }
 );
+
+teacherSchema.post("init", function(doc) {
+  if (!Array.isArray(doc.certificates)) return;
+  for (let i=0;i<doc.certificates.length;i++) {
+    const c=doc.certificates[i];
+    if (c.$isDefault("_id")) {
+      c._id = new mongoose.Types.ObjectId(require("crypto").createHash("sha256").update(String(doc._id)+":"+i).digest("hex").slice(0,24));
+      doc.markModified("certificates");
+    }
+  }
+});
 
 const teacherModel = mongoose.model("teachers", teacherSchema);
 

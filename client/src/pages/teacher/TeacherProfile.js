@@ -69,7 +69,6 @@ function TeacherProfile() {
   });
 
   const [newDayOff, setNewDayOff] = useState("");
-  const [newCert, setNewCert] = useState({ title: "", issuer: "", year: "", fileUrl: "" });
   const [newSlot, setNewSlot] = useState({ date: today(), fromPeriod: 1, toPeriod: 5, room: "", note: "" });
   const changeSlot = (patch) => setNewSlot((p) => ({ ...p, ...patch }));
 
@@ -226,38 +225,6 @@ function TeacherProfile() {
     }
   };
 
-  const handleCertFileUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (file.size > 5 * 1024 * 1024) {
-      toast.error("Tệp chứng chỉ tối đa 5MB");
-      return;
-    }
-    setUploadingField("cert");
-    try {
-      const dataUrl = await readFileAsDataUrl(file);
-      const url = await uploadBase64(dataUrl, "cert");
-      setNewCert((p) => ({ ...p, fileUrl: url }));
-      toast.success("Đã tải lên tệp chứng chỉ");
-    } catch (err) {
-      toast.error(err.message);
-    } finally {
-      setUploadingField("");
-    }
-  };
-
-  const handleAddCert = () => {
-    if (!newCert.title.trim()) {
-      toast.error("Vui lòng nhập tên bằng cấp / chứng chỉ");
-      return;
-    }
-    setForm((p) => ({
-      ...p,
-      certificates: [...p.certificates, { ...newCert, title: newCert.title.trim() }],
-    }));
-    setNewCert({ title: "", issuer: "", year: "", fileUrl: "" });
-  };
-
   const handleAddSlot = () => {
     if (
       form.availability.some(
@@ -309,7 +276,7 @@ function TeacherProfile() {
     facebookPublic: Boolean(form.facebookPublic),
     isAcceptingStudents: Boolean(form.isAcceptingStudents),
     daysOff: form.daysOff,
-    certificates: form.certificates,
+
     experienceProof: form.experienceProof.trim(),
     bio: form.bio.trim(),
     availability: form.availability,
@@ -658,87 +625,7 @@ function TeacherProfile() {
 
               <div className="panel-card">
                 <h5 className="fw-bold mb-3">3. Bằng cấp, Chứng chỉ & Minh chứng kinh nghiệm</h5>
-                <div className="row g-2 mb-3">
-                  <div className="col-md-5">
-                    <input
-                      type="text"
-                      className="form-control form-control-sm"
-                      placeholder="Tên bằng cấp / chứng chỉ *"
-                      value={newCert.title}
-                      onChange={(e) => setNewCert((p) => ({ ...p, title: e.target.value }))}
-                    />
-                  </div>
-                  <div className="col-md-4">
-                    <input
-                      type="text"
-                      className="form-control form-control-sm"
-                      placeholder="Đơn vị cấp"
-                      value={newCert.issuer}
-                      onChange={(e) => setNewCert((p) => ({ ...p, issuer: e.target.value }))}
-                    />
-                  </div>
-                  <div className="col-md-3">
-                    <input
-                      type="text"
-                      className="form-control form-control-sm"
-                      placeholder="Năm cấp"
-                      value={newCert.year}
-                      onChange={(e) => setNewCert((p) => ({ ...p, year: e.target.value }))}
-                    />
-                  </div>
-                  <div className="col-md-8 d-flex gap-2 align-items-center">
-                    <label className="btn btn-sm btn-outline-secondary mb-0">
-                      {uploadingField === "cert" ? "Đang tải..." : "Đính kèm ảnh/PDF"}
-                      <input type="file" accept="image/*,.pdf" hidden onChange={handleCertFileUpload} />
-                    </label>
-                    <input
-                      type="text"
-                      className="form-control form-control-sm"
-                      placeholder="Hoặc link tệp minh chứng"
-                      value={newCert.fileUrl}
-                      onChange={(e) => setNewCert((p) => ({ ...p, fileUrl: e.target.value }))}
-                    />
-                  </div>
-                  <div className="col-md-4">
-                    <button type="button" className="btn btn-sm btn-primary w-100" onClick={handleAddCert}>
-                      + Thêm chứng chỉ
-                    </button>
-                  </div>
-                </div>
-
-                {form.certificates.length > 0 && (
-                  <div className="list-group mb-3">
-                    {form.certificates.map((cert, idx) => (
-                      <div key={idx} className="list-group-item d-flex justify-content-between align-items-center">
-                        <div className="small">
-                          <strong>{cert.title}</strong>
-                          {cert.issuer ? ` — ${cert.issuer}` : ""}
-                          {cert.year ? ` (${cert.year})` : ""}
-                          {cert.fileUrl && (
-                            <div>
-                              <a href={resolveAssetUrl(cert.fileUrl)} target="_blank" rel="noreferrer">
-                                Xem tài liệu đính kèm
-                              </a>
-                            </div>
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-outline-danger"
-                          onClick={() =>
-                            setForm((p) => ({
-                              ...p,
-                              certificates: p.certificates.filter((_, i) => i !== idx),
-                            }))
-                          }
-                        >
-                          <i className="ri-delete-bin-line" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
+                <Link to="/teacher/credentials" className="btn btn-outline-primary mb-3">Quản lý hồ sơ năng lực</Link>
                 <label className="form-label fw-medium small">Mô tả / Link minh chứng kinh nghiệm giảng dạy</label>
                 <textarea
                   className="form-control"

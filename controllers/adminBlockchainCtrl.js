@@ -1,3 +1,4 @@
+const {validCredential, publicCredential} = require("../utils/credentials");
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
@@ -225,27 +226,34 @@ const verifyTeacherCertificateAdminController = async (req, res) => {
     if (!teacher) {
       return res.status(404).send({ success: false, message: "Không tìm thấy gia sư" });
     }
-    const idx = Number(certIndex);
+    const idx = teacher.certificates.findIndex(c => String(c._id) === certIndex);
     if (!Number.isInteger(idx) || idx < 0 || idx >= (teacher.certificates || []).length) {
       return res.status(404).send({ success: false, message: "Không tìm thấy chứng chỉ theo vị trí đã chọn" });
     }
 
     const cert = teacher.certificates[idx];
+    if (approve && cert.expiryDate && cert.expiryDate < new Date().toISOString().slice(0,10)) return res.status(400).json({success:false,message:"Văn bằng đã hết hạn"});
+    if (approve && (!cert.fileUrl || !cert.issuer || !cert.year)) return res.status(400).send({success:false,message:"Văn bằng thiếu minh chứng, đơn vị hoặc năm cấp"});
     if (!approve) {
+      if (!String(note).trim()) return res.status(400).send({success:false,message:"Nhập lý do từ chối"});
       cert.verificationStatus = "rejected";
+      cert.history.push({at:new Date(),action:"rejected",note:String(note),adminId:req.user.id});
       cert.verificationNote = String(note || "Chứng chỉ không hợp lệ hoặc mờ").trim();
       cert.verifiedByAdminId = req.user.id;
+      if (teacher.approvalStatus === "approved" && !teacher.certificates.some(validCredential)) teacher.approvalStatus = "requires_update";
       await teacher.save();
+      await Notification.create({recipientId:teacher._id,recipientRole:"teacher",title:"Văn bằng bị từ chối",message:cert.verificationNote,type:"approval",relatedId:teacher._id});
       await writeAdminLog(req, "REJECT_CERT", "Teacher", teacher._id, `Từ chối chứng chỉ "${cert.title}" của ${teacher.name}`);
       return res.status(200).send({ success: true, message: "Đã từ chối xác minh chứng chỉ", data: teacher.certificates[idx] });
     }
 
-    const certCode = cert.certCode || `DA4-CERT-${String(teacher._id).slice(-6).toUpperCase()}-${idx + 1}`;
+    const certCode = cert.certCode || `DA4-CERT-${require("crypto").randomUUID()}`;
     const docHash = hashCertificateDocument(teacher._id, cert);
 
     cert.certCode = certCode;
     cert.documentHash = docHash;
     cert.verificationStatus = "verified";
+    cert.history.push({at:new Date(),action:"verified",note:String(note),adminId:req.user.id});
     cert.verifiedAt = new Date();
     cert.verifiedByAdminId = req.user.id;
     cert.verificationNote = String(note || "Đã được Quản trị viên đối chiếu bản gốc và cấp dấu hash xác minh").trim();

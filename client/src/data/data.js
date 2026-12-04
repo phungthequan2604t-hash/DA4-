@@ -4,13 +4,13 @@ const userMenu = [
   { name: "Khảo sát nhu cầu", path: "/survey", icon: "ri-compass-3-line" },
   { name: "Tìm gia sư & Đặt lịch", path: "/book-appointment", icon: "ri-search-eye-line" },
   { name: "Lịch hẹn của tôi", path: "/user-appointments", icon: "ri-calendar-check-line" },
+  { name: "Khám phá khóa học", path: "/forum", icon: "ri-search-line" },
   { name: "Khóa học của tôi", path: "/my-courses", icon: "ri-book-open-line" },
   { name: "Thi & Học lại", path: "/exams", icon: "ri-file-edit-line" },
   { name: "Chat cá nhân", path: "/chat", icon: "ri-chat-3-line" },
   { name: "Chat cộng đồng", path: "/community-chat", icon: "ri-discuss-line" },
-  { name: "Diễn đàn", path: "/forum/community", icon: "ri-article-line" },
+  { name: "Diễn đàn cộng đồng", path: "/forum/community", icon: "ri-article-line" },
   { name: "Ví Blockchain", path: "/blockchain-wallet", icon: "ri-bit-coin-line" },
-  { name: "Ví Cá & Nạp Cá", path: "/wallet", icon: "ri-wallet-3-line" },
   { name: "Hồ sơ cá nhân", path: "/profile", icon: "ri-user-settings-line" },
 ];
 
@@ -19,6 +19,7 @@ const teacherMenu = [
   { name: "Top Gia sư", path: "/top-tutors", icon: "ri-vip-crown-line" },
   { name: "Thu nhập & Thưởng", path: "/teacher/earnings", icon: "ri-money-dollar-circle-line" },
   { name: "Xét duyệt hồ sơ", path: "/teacher/onboarding", icon: "ri-shield-check-line" },
+  { name: "Hồ sơ năng lực", path: "/teacher/credentials", icon: "ri-graduation-cap-line" },
   { name: "Hồ sơ & Giọng nói", path: "/teacher/profile", icon: "ri-user-settings-line" },
   { name: "Tag giảng dạy", path: "/teacher/tags", icon: "ri-price-tag-3-line" },
   { name: "Quản lý lịch hẹn", path: "/teacher/appointments", icon: "ri-calendar-event-line" },
@@ -26,9 +27,8 @@ const teacherMenu = [
   { name: "Bài thi & Học lại", path: "/exams", icon: "ri-file-edit-line" },
   { name: "Chat cá nhân", path: "/chat", icon: "ri-chat-3-line" },
   { name: "Chat cộng đồng", path: "/community-chat", icon: "ri-discuss-line" },
-  { name: "Diễn đàn", path: "/forum/community", icon: "ri-article-line" },
+  { name: "Diễn đàn cộng đồng", path: "/forum/community", icon: "ri-article-line" },
   { name: "Ví Blockchain", path: "/blockchain-wallet", icon: "ri-bit-coin-line" },
-  { name: "Ví thu nhập Cá", path: "/teacher/wallet", icon: "ri-wallet-3-line" },
 ];
 
 const adminMenu = [
@@ -46,7 +46,6 @@ const adminMenu = [
   { name: "Chat hỗ trợ", path: "/chat", icon: "ri-chat-3-line" },
   { name: "Chat cộng đồng", path: "/community-chat", icon: "ri-discuss-line" },
   { name: "Quản lý bài đăng", path: "/forum/community", icon: "ri-article-line" },
-  { name: "Quản lý nạp Cá", path: "/admin/wallet", icon: "ri-wallet-3-line" },
 ];
 
 export { userMenu, teacherMenu, adminMenu };

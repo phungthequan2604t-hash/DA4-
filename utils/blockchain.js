@@ -303,7 +303,7 @@ function hashCertificateDocument(teacherId, cert) {
   });
   hash.update(canonical);
 
-  if (cert.fileUrl && String(cert.fileUrl).startsWith("/uploads/")) {
+  if (cert.fileUrl && /^\/(uploads|private-credentials)\/[a-zA-Z0-9_.-]+$/.test(String(cert.fileUrl))) {
     const abs = path.join(__dirname, "..", String(cert.fileUrl).replace(/^\/+/, ""));
     if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
       hash.update(fs.readFileSync(abs));

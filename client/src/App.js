@@ -15,6 +15,7 @@ import BookAppointment from "./pages/bookAppointment.js";
 import BookingPage from "./pages/bookingPage.js";
 import TeacherAppointments from "./pages/teacher/Appointments.js";
 import TeacherDashboard from "./pages/teacher/TeacherDashboard.js";
+import TeacherCredentials from "./pages/teacher/TeacherCredentials";
 import TeacherProfile from "./pages/teacher/TeacherProfile.js";
 import TeacherTags from "./pages/teacher/TeacherTags.js";
 import TeacherOnboarding from "./pages/teacher/TeacherOnboarding.js";
@@ -39,7 +40,6 @@ import AdminReportsReviews from "./pages/admin/AdminReportsReviews.js";
 import AdminLogsNotifications from "./pages/admin/AdminLogsNotifications.js";
 import AdminBlockchainPage from "./pages/admin/AdminBlockchainPage.js";
 
-import FishWallet from "./pages/FishWallet";
 import Courses from "./pages/Courses";
 import LearningHub from "./pages/LearningHub";
 import SessionRoom from "./pages/SessionRoom";
@@ -58,30 +58,6 @@ function App() {
             element={
               <ProtectedRoute allowedRoles={["student", "teacher", "admin"]}>
                 <ForumPosts />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/wallet"
-            element={
-              <ProtectedRoute allowedRoles={["student"]}>
-                <FishWallet mode="student" />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/teacher/wallet"
-            element={
-              <ProtectedRoute allowedRoles={["teacher"]}>
-                <FishWallet mode="teacher" />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/admin/wallet"
-            element={
-              <ProtectedRoute allowedRoles={["admin"]} redirectTo="/admin/login">
-                <FishWallet mode="admin" />
               </ProtectedRoute>
             }
           />
@@ -255,6 +231,7 @@ function App() {
               </ProtectedRoute>
             }
           />
+          <Route path="/teacher/credentials" element={<ProtectedRoute allowedRoles={["teacher"]}><TeacherCredentials /></ProtectedRoute>} />
           <Route
             path="/teacher/profile"
             element={

@@ -50,4 +50,9 @@ router.post(
 
 router.post("/get-teacher-by-id", authMiddleware, teacherAuth, getTeacherByIdCompatController);
 
+const credentials = require("../controllers/credentialCtrl");
+router.get("/credentials", authMiddleware, teacherAuth, credentials.list);
+router.post("/credentials", authMiddleware, teacherAuth, credentials.save);
+router.put("/credentials/:id", authMiddleware, teacherAuth, credentials.save);
+router.get("/credentials/:id/file", authMiddleware, teacherAuth, credentials.file);
 module.exports = router;

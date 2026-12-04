@@ -59,7 +59,7 @@ router.post("/sessions/:id/attendance", async (req, res) => {
   if (req.body.action === "confirm") s.statusHistory.push({ status: "student_confirmed", changedByRole: req.user.role, changedById: req.user.id, reason: "Student confirmed lesson completion", changedAt: now });
   if (s.status === "completed") {
     s.statusHistory.push({ status: "completed", changedByRole: req.user.role, changedById: req.user.id, reason: "Two-sided attendance confirmation", changedAt: now });
-    await require("../utils/fish").saveAppointment(s);
+    await s.save();
     if (!s.isTrial) {
       const pkg = await Package.findOneAndUpdate({ studentId: s.studentID, teacherId: s.teacherID, status: "active", remainingLessons: { $gt: 0 }, "usage.sessionId": { $ne: s._id } }, { $inc: { remainingLessons: -1 }, $push: { usage: { sessionId: s._id, usedAt: now } } }, { new: true });
       if (pkg && pkg.remainingLessons === 0) { pkg.status = "exhausted"; await pkg.save(); }

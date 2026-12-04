@@ -1,3 +1,4 @@
+import { downloadCredential } from "../../utils/credentialFile";
 import React, { useEffect, useState } from "react";
 import { Modal, Pagination, Tag } from "antd";
 import dayjs from "dayjs";
@@ -109,13 +110,15 @@ function AdminTeachers() {
   };
 
   const handleVerifyCertificate = async (teacherId, certIndex, approve) => {
+    const note = approve ? "" : window.prompt("Nhập lý do từ chối văn bằng");
+    if (!approve && !note?.trim()) return;
     setVerifyingCertIdx(certIndex);
     try {
       const res = await apiRequest(
         `/api/v1/admin/teachers/${teacherId}/certificates/${certIndex}/verify`,
         {
           method: "POST",
-          body: JSON.stringify({ approve, recordOnChain: true }),
+          body: JSON.stringify({ approve, note, recordOnChain: true }),
         }
       );
       if (res.success) {
@@ -432,11 +435,11 @@ function AdminTeachers() {
                           </Tag>
                           {cert.certCode && <Tag color="blue">{cert.certCode}</Tag>}
                           {cert.fileUrl && (
-                            <a href={resolveAssetUrl(cert.fileUrl)} target="_blank" rel="noreferrer">
-                              Xem file gốc
-                            </a>
+                            <button className="btn btn-sm btn-outline-secondary" onClick={()=>downloadCredential(`/api/v1/admin/teachers/${detailModal.data.teacher._id}/credentials/${cert._id}/file`).catch(e=>toast.error(e.message))}>Tải file gốc</button>
                           )}
                         </div>
+                        <div>{cert.kind === "degree" ? "Bằng cấp" : "Chứng chỉ"} · {cert.major} · {cert.issuedDate} {cert.expiryDate && `· Hết hạn: ${cert.expiryDate}`}</div>
+                        {cert.verificationNote && <div>{cert.verificationNote}</div>}
                         {cert.blockchainTxHash && (
                           <div className="text-muted mt-1">
                             On-chain Tx: <code>{cert.blockchainTxHash.slice(0, 18)}...</code>
@@ -446,17 +449,17 @@ function AdminTeachers() {
                       <div className="d-flex gap-1">
                         <button
                           type="button"
-                          disabled={verifyingCertIdx === idx}
+                          disabled={verifyingCertIdx === cert._id}
                           className="btn btn-sm btn-success"
-                          onClick={() => handleVerifyCertificate(detailModal.data.teacher._id, idx, true)}
+                          onClick={() => handleVerifyCertificate(detailModal.data.teacher._id, cert._id, true)}
                         >
-                          {verifyingCertIdx === idx ? "Đang ghi..." : "Xác minh & Ghi Blockchain"}
+                          {verifyingCertIdx === cert._id ? "Đang ghi..." : "Xác minh & Ghi Blockchain"}
                         </button>
                         <button
                           type="button"
-                          disabled={verifyingCertIdx === idx}
+                          disabled={verifyingCertIdx === cert._id}
                           className="btn btn-sm btn-outline-danger"
-                          onClick={() => handleVerifyCertificate(detailModal.data.teacher._id, idx, false)}
+                          onClick={() => handleVerifyCertificate(detailModal.data.teacher._id, cert._id, false)}
                         >
                           Từ chối CC
                         </button>

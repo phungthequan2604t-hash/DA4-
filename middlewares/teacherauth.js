@@ -1,3 +1,4 @@
+const {validCredential, publicCredential} = require("../utils/credentials");
 const Teacher = require("../models/teacherModel.js");
 
 function teacherAuth(req, res, next) {
@@ -27,7 +28,7 @@ async function approvedTeacherAuth(req, res, next) {
     }
 
     const teacher = await Teacher.findById(req.user.id).select(
-      "approvalStatus isBlocked"
+      "approvalStatus isBlocked certificates"
     );
     if (!teacher || teacher.isBlocked) {
       return res.status(403).send({
@@ -36,7 +37,7 @@ async function approvedTeacherAuth(req, res, next) {
       });
     }
 
-    if (teacher.approvalStatus !== "approved") {
+    if (teacher.approvalStatus !== "approved" || !teacher.certificates.some(validCredential)) {
       return res.status(403).send({
         message:
           "Hồ sơ gia sư của bạn chưa được quản trị viên phê duyệt nên chưa thể thực hiện thao tác này",

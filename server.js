@@ -38,7 +38,6 @@ app.use("/api/v1/blockchain/", blockchainRouter);
 app.use("/api/v1/rankings/", rankingRouter);
 app.use("/api/v1/courses", require("./routes/courseRoute"));
 app.use("/api/v1/forum", require("./routes/forumRoute"));
-app.use("/api/v1/fish", require("./routes/fishRoute"));
 app.use("/api/v1/learning", require("./routes/learningRoute"));
 
 async function startServer() {

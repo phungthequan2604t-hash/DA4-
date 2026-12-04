@@ -114,4 +114,5 @@ router.post("/earnings/adjust", authMiddleware, adminAuth, adjustTeacherEarningA
 router.patch("/earnings/:id/resolve-dispute", authMiddleware, adminAuth, resolveDeductionDisputeAdminController);
 router.post("/payouts", authMiddleware, adminAuth, createAndPayTutorPayoutAdminController);
 
+router.get("/teachers/:teacherId/credentials/:id/file", authMiddleware, adminAuth, require("../controllers/credentialCtrl").file);
 module.exports = router;

@@ -1,3 +1,4 @@
+const {validCredential, publicCredential} = require("../utils/credentials");
 const {periods: payPeriodsTable} = require("../utils/periods");
 const Course = require("../models/courseModel");
 const bcrypt = require("bcryptjs");
@@ -781,6 +782,7 @@ const loginController = async (req, res) => {
       },
     });
   } catch (error) {
+    console.error("[LOGIN ERROR]", error.name, error.message, error.stack);
     return res
       .status(500)
       .send({ message: "Server error", success: false });
@@ -1340,12 +1342,12 @@ const bookAppointmentController = async (req, res) => {
     }
 
     const teacher = await Teacher.findById(teacherID).select(
-      "_id name isBlocked approvalStatus isAcceptingStudents availability daysOff hourlyRate"
+      "_id name isBlocked approvalStatus certificates isAcceptingStudents availability daysOff hourlyRate"
     );
     if (
       !teacher ||
       teacher.isBlocked ||
-      teacher.approvalStatus !== "approved" ||
+      teacher.approvalStatus !== "approved" || !teacher.certificates.some(validCredential) ||
       teacher.isAcceptingStudents === false
     ) {
       return res.status(403).json({
@@ -1424,7 +1426,7 @@ const bookAppointmentController = async (req, res) => {
       ],
     });
 
-    await require("../utils/fish").saveAppointment(newAppointment);
+    await newAppointment.save();
 
     const student = await Student.findById(studentID).select("name").lean();
     const timeDisplay = finalEnd
@@ -1560,7 +1562,7 @@ const teacherDetailsController = async (req, res) => {
         .lean(),
     ]);
 
-    let enriched = teacherData.map((teacher) => {
+    let enriched = teacherData.filter(t => (t.certificates || []).some(validCredential)).map((teacher) => {
       const match = scoreTeacherForStudent(teacher, student);
       return {
         id: teacher._id,
@@ -1691,7 +1693,7 @@ async function buildTeacherDetailPayload(teacherid, studentId) {
     availability: teacher.availability || [],
     daysOff: teacher.daysOff || [],
     isAcceptingStudents: teacher.isAcceptingStudents !== false,
-    certificates: teacher.certificates || [],
+    certificates: (teacher.certificates || []).filter(validCredential).map(publicCredential),
     bio: teacher.bio || "",
     approvalStatus: teacher.approvalStatus,
     appointmentsList: appointments,
@@ -1798,7 +1800,7 @@ const updateAppointmentController = async (req, res) => {
       reason: appointment.cancelReason || "",
       changedAt: new Date(),
     });
-    await require("../utils/fish").saveAppointment(appointment);
+    await appointment.save();
 
     if (role === "student" && status === "cancelled") {
       const student = await Student.findById(userId).select("name").lean();
@@ -1928,7 +1930,7 @@ const rescheduleAppointmentController = async (req, res) => {
       status: "pending",
       requestedAt: new Date(),
     };
-    await require("../utils/fish").saveAppointment(appointment);
+    await appointment.save();
 
     const recipientId = role === "student" ? appointment.teacherID : appointment.studentID;
     const recipientRole = role === "student" ? "teacher" : "student";
@@ -2045,7 +2047,7 @@ const respondRescheduleController = async (req, res) => {
     }
 
     appointment.rescheduleRequest.status = decision;
-    await require("../utils/fish").saveAppointment(appointment);
+    await appointment.save();
 
     const recipientId =
       appointment.rescheduleRequest.requestedByRole === "student"
@@ -2121,7 +2123,7 @@ const confirmCompletionController = async (req, res) => {
           : "Gia sư xác nhận hoàn thành buổi học",
       changedAt: new Date(),
     });
-    await require("../utils/fish").saveAppointment(appointment);
+    await appointment.save();
 
     const recipientId = role === "student" ? appointment.teacherID : appointment.studentID;
     const recipientRole = role === "student" ? "teacher" : "student";
@@ -2178,7 +2180,7 @@ const reportNoShowController = async (req, res) => {
       reason,
       changedAt: new Date(),
     });
-    await require("../utils/fish").saveAppointment(appointment);
+    await appointment.save();
 
     const recipientId = role === "student" ? appointment.teacherID : appointment.studentID;
     const recipientRole = role === "student" ? "teacher" : "student";

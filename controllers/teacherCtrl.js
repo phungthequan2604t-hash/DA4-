@@ -1,3 +1,4 @@
+const {validCredential, publicCredential} = require("../utils/credentials");
 const Teacher = require("../models/teacherModel.js");
 const Session = require("../models/sessionModel.js");
 const Student = require("../models/studentModel.js");
@@ -193,16 +194,6 @@ const updateTeacherProfileController = async (req, res) => {
     if (typeof isAcceptingStudents === "boolean") {
       teacher.isAcceptingStudents = isAcceptingStudents;
     }
-    if (Array.isArray(certificates)) {
-      teacher.certificates = certificates
-        .filter((c) => c && String(c.title || "").trim())
-        .map((c) => ({
-          title: String(c.title).trim(),
-          issuer: String(c.issuer || "").trim(),
-          year: String(c.year || "").trim(),
-          fileUrl: String(c.fileUrl || "").trim(),
-        }));
-    }
     if (experienceProof !== undefined) {
       teacher.experienceProof = String(experienceProof).trim();
     }
@@ -361,7 +352,7 @@ const updateTeacherAppointmentStatusController = async (req, res) => {
       reason: String(rejectReason || "").trim(),
       changedAt: new Date(),
     });
-    await require("../utils/fish").saveAppointment(appointment);
+    await appointment.save();
 
     const statusMessages = {
       accepted: {
@@ -566,7 +557,7 @@ const submitTeacherReviewController = async (req, res) => {
     if (!Array.isArray(teacher.availability) || teacher.availability.length === 0) {
       missing.push("Lịch rảnh");
     }
-    if (!Array.isArray(teacher.certificates) || teacher.certificates.length === 0) {
+    if (!Array.isArray(teacher.certificates) || !teacher.certificates.some(c => c.title && c.issuer && c.year && c.fileUrl)) {
       missing.push("Bằng cấp / Chứng chỉ chuyên môn");
     }
 
@@ -578,6 +569,7 @@ const submitTeacherReviewController = async (req, res) => {
       });
     }
 
+    for (const c of teacher.certificates) if (c.verificationStatus === "unverified") c.verificationStatus = "pending_review";
     teacher.approvalStatus = "pending_review";
     teacher.submittedAt = new Date();
     teacher.rejectionReason = "";

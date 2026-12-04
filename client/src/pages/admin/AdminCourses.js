@@ -11,7 +11,8 @@ const STATUS_LABEL = {
   published: { text: "Đã duyệt", badge: "success" },
 };
 
-const money = (n) => Number(n || 0).toLocaleString("vi-VN") + " Cá";
+const price = c => c.feeVnd > 0 ? c.feeVnd : Number(c.fee||0)*(Number(c.fee||0)<10000?1000:1);
+const money = (n) => Number(n || 0).toLocaleString("vi-VN") + " VNĐ";
 const fmtDate = (d) =>
   d ? dayjs(d + "T12:00:00").format("DD/MM/YYYY") : "—";
 
@@ -123,7 +124,7 @@ function CourseDetailModal({ course, onClose }) {
                 <div className="p-3 rounded border bg-light">
                   <div className="small text-muted mb-1">Học phí</div>
                   <div className="fw-bold text-primary fs-5">
-                    {money(course.fee)}
+                    {money(price(course))}
                   </div>
                 </div>
               </div>
@@ -131,7 +132,7 @@ function CourseDetailModal({ course, onClose }) {
                 <div className="p-3 rounded border bg-light">
                   <div className="small text-muted mb-1">Sĩ số / Doanh thu tối đa</div>
                   <div className="fw-bold">
-                    {course.capacity} học viên · {money(course.fee * course.capacity)}
+                    {course.capacity} học viên · {money(price(course) * course.capacity)}
                   </div>
                 </div>
               </div>
@@ -515,7 +516,7 @@ export default function AdminCourses() {
                         </td>
                         <td>
                           <span className="fw-semibold text-primary">
-                            {money(c.fee)}
+                            {money(price(c))}
                           </span>
                         </td>
                         <td>

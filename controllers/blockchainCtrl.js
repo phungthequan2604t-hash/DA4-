@@ -1,3 +1,4 @@
+const {validCredential, publicCredential} = require("../utils/credentials");
 const crypto = require("crypto");
 const mongoose = require("mongoose");
 const { ethers } = require("ethers");
@@ -842,6 +843,7 @@ const verifyPublicCertificateController = async (req, res) => {
     }
 
     const cert = (teacher.certificates || []).find((c) => c.certCode === code);
+    if (!cert || !validCredential(cert)) return res.status(404).json({success:false,message:"Văn bằng không còn hiệu lực"});
     const computedHash = hashCertificateDocument(teacher._id, cert);
     const rateDoc = await ExchangeRate.findOne({
       networkId: cert.blockchainNetworkId || 31337,
@@ -857,7 +859,7 @@ const verifyPublicCertificateController = async (req, res) => {
       success: true,
       data: {
         teacherName: teacher.name,
-        certificate: cert,
+        certificate: publicCredential(cert),
         computedHash,
         hashMatchesStored: computedHash === cert.documentHash,
         onChainCheck,

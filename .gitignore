@@ -9,3 +9,36 @@ coverage/
 .env.*
 !.env.example
 !.env-sample
+private-credentials/
+MongoDB-Database-Tools/
+MongoDB-Tools/
+# Hardhat generated files
+artifacts/
+cache/
+
+# Temporary source files
+CourseSource.txt
+EDOAN4TutorBooking_forum_update/
+
+# MongoDB Tools
+MongoDB-Database-Tools/
+MongoDB-Tools/
+
+# Database backups
+BACKUP/
+*.archive.gz
+
+# Private files
+private-credentials/
+.env
+.env.*
+!.env-sample
+!.env.example
+
+# Dependencies
+node_modules/
+
+# Compressed files
+*.zip
+*.rar
+*.7z

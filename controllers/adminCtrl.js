@@ -1,3 +1,4 @@
+const {validCredential, publicCredential} = require("../utils/credentials");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const Admin = require("../models/adminModel.js");
@@ -505,7 +506,9 @@ const getTeachersController = async (req, res) => {
 
 const getTeacherDetailController = async (req, res) => {
   try {
-    const teacher = await Teacher.findById(req.params.id).select("-password").lean();
+    const teacherDoc = await Teacher.findById(req.params.id).select("-password");
+    if (teacherDoc && teacherDoc.isModified("certificates")) await teacherDoc.save();
+    const teacher = teacherDoc?.toObject();
     if (!teacher) {
       return res.status(404).send({
         success: false,
@@ -618,6 +621,7 @@ const updateTeacherApprovalController = async (req, res) => {
       });
     }
 
+    if (approvalStatus === "approved" && !teacher.certificates.some(validCredential)) return res.status(400).send({success:false,message:"Cần xác minh ít nhất một văn bằng đầy đủ minh chứng trước khi duyệt hồ sơ"});
     teacher.approvalStatus = approvalStatus;
     teacher.reviewedAt = new Date();
     teacher.rejectionReason =
@@ -817,7 +821,7 @@ const updateAppointmentStatusController = async (req, res) => {
     }
 
     const updated = await Session.findById(req.params.id);
-    if(updated){updated.status=status;await require("../utils/fish").saveAppointment(updated);}
+    if(updated){updated.status=status;await updated.save();}
     if (!updated) {
       return res.status(404).send({
         success: false,

@@ -1,0 +1,4 @@
+Giải nén vào thư mục gốc DOAN4-GIT, sao lưu trước. Dừng frontend/backend, chạy START.bat. Giữ Hardhat đang chạy. Không cần deploy lại.
+Giảng viên: Hồ sơ năng lực > Thêm văn bằng > gửi duyệt. Admin: Quản lý gia sư > chi tiết > tải minh chứng > xác minh hoặc từ chối. Sau đó duyệt hồ sơ nếu chưa được duyệt. Sinh viên: xem hồ sơ gia sư.
+File mới nằm trong private-credentials, không được phục vụ qua static uploads. Sao lưu thư mục này cùng database, không commit lên Git. File cũ trong uploads vẫn có thể truy cập bằng URL cũ; cần di chuyển riêng có kiểm tra hash Blockchain. Không xóa file cũ tự động.
+Cảnh báo hết hạn hiển thị trên trang, chưa có job gửi thông báo định kỳ. Lịch sử lưu metadata xét duyệt, không phải hệ thống phục hồi phiên bản đầy đủ. Không thu hồi bản ghi on-chain cũ; tra cứu website chỉ chấp nhận văn bằng còn hiệu lực. Chưa chạy tích hợp MongoDB/MetaMask.

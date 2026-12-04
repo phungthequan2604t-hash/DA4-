@@ -256,7 +256,7 @@ const BookingPage = () => {
                           )}
                         </div>
                         <Tag color={cert.verificationStatus === "verified" ? "green" : "default"}>
-                          {cert.verificationStatus === "verified" ? "Đã xác minh Blockchain" : "Đã tải lên"}
+                          {cert.verificationStatus === "verified" ? (cert.blockchainTxHash ? "Đã ghi Blockchain" : "Admin đã xác minh") : "Đã tải lên"}
                         </Tag>
                       </div>
                     ))}
