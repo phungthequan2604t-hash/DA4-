@@ -31,7 +31,7 @@ const exchangeRateSchema = new mongoose.Schema(
     networkId: {
       type: Number,
       required: true,
-      default: 31337,
+      default: 1337,
     },
     networkName: {
       type: String,

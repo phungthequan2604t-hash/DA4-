@@ -18,6 +18,17 @@ export async function apiRequest(path, options = {}) {
     message: "Phản hồi không hợp lệ từ máy chủ",
   }));
 
+  if (Array.isArray(data)) {
+    return response.ok
+      ? data
+      : {
+          success: false,
+          status: response.status,
+          message: "Yêu cầu thất bại",
+          data,
+        };
+  }
+
   if (!response.ok && data.success === undefined) {
     return {
       success: false,

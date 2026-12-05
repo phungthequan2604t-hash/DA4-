@@ -1,6 +1,6 @@
 {
   "networkName": "localhost",
-  "chainId": 31337,
+  "chainId": 1337,
   "treasuryAddress": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
   "contracts": {
     "DA4TestUSDC": {
@@ -750,5 +750,5 @@
       ]
     }
   },
-  "deployedAt": "2026-12-01T02:08:13.107Z"
+  "deployedAt": "2026-12-05T13:53:38.582Z"
 }

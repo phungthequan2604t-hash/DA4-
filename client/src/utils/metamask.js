@@ -19,6 +19,7 @@ export function getNetworkLabel(chainId) {
     80002: "Polygon Amoy Testnet",
     56: "BNB Smart Chain",
     97: "BSC Testnet",
+    1337: "Hardhat Localhost (1337)",
     31337: "Hardhat Localhost (31337)",
   };
   return map[Number(chainId)] || `Chain ID ${chainId}`;
@@ -38,7 +39,31 @@ export function translateWalletError(err) {
   if (code === -32002) {
     return "MetaMask đang mở cửa sổ chờ xác nhận. Vui lòng kiểm tra tiện ích MetaMask.";
   }
+  if (/insufficient allowance/i.test(msg)) {
+    return "Hạn mức approve tUSDC không đủ cho giao dịch.";
+  }
+  if (/insufficient balance/i.test(msg)) {
+    return "Số dư tUSDC trong ví không đủ.";
+  }
+  if (/order already paid/i.test(msg)) {
+    return "Đơn hàng này đã được thanh toán trên Smart Contract.";
+  }
+  if (/unsupported token/i.test(msg)) {
+    return "Smart Contract chưa hỗ trợ token tUSDC này.";
+  }
   return msg || "Lỗi kết nối MetaMask.";
+}
+
+async function assertContractDeployed(provider, address, label) {
+  if (!address || !ethers.isAddress(address)) {
+    throw new Error(`Địa chỉ Smart Contract ${label} không hợp lệ.`);
+  }
+  const code = await provider.getCode(address);
+  if (!code || code === "0x") {
+    throw new Error(
+      `Smart Contract ${label} (${address}) chưa được triển khai trên mạng Blockchain đang kết nối.`
+    );
+  }
 }
 
 export async function connectMetaMask(tokenRateDoc = null) {
@@ -72,13 +97,16 @@ export async function readCurrentMetaMaskState(tokenRateDoc = null) {
     ethers.isAddress(tokenRateDoc.tokenAddress)
   ) {
     try {
-      const erc20 = new ethers.Contract(
-        tokenRateDoc.tokenAddress,
-        ["function balanceOf(address) view returns (uint256)"],
-        provider
-      );
-      const rawTok = await erc20.balanceOf(address);
-      tokenBalance = ethers.formatUnits(rawTok, tokenRateDoc.decimals || 6);
+      const code = await provider.getCode(tokenRateDoc.tokenAddress);
+      if (code && code !== "0x") {
+        const erc20 = new ethers.Contract(
+          tokenRateDoc.tokenAddress,
+          ["function balanceOf(address) view returns (uint256)"],
+          provider
+        );
+        const rawTok = await erc20.balanceOf(address);
+        tokenBalance = ethers.formatUnits(rawTok, tokenRateDoc.decimals || 6);
+      }
     } catch {
       tokenBalance = null;
     }
@@ -131,10 +159,30 @@ export async function signMessageWithMetaMask(message) {
   }
 }
 
-export async function requestTestTokenFaucet(tokenAddress, decimals = 6, amountHuman = "500") {
+export async function requestTestTokenFaucet(
+  tokenAddress,
+  decimals = 6,
+  amountHuman = "500",
+  rateDoc = null
+) {
   try {
-    const provider = getProviderSafe();
+    let provider = getProviderSafe();
+    if (rateDoc?.networkId) {
+      const net = await provider.getNetwork();
+      if (Number(net.chainId) !== Number(rateDoc.networkId)) {
+        await switchToNetwork(rateDoc);
+        provider = getProviderSafe();
+      }
+    }
     const signer = await provider.getSigner();
+    const payer = (await signer.getAddress()).toLowerCase();
+    await assertContractDeployed(provider, tokenAddress, "tUSDC");
+
+    const nativeBal = await provider.getBalance(payer);
+    if (nativeBal <= ethers.toBigInt(0)) {
+      throw new Error("Ví không đủ ETH để trả phí gas nhận token thử nghiệm.");
+    }
+
     const token = new ethers.Contract(
       tokenAddress,
       ["function faucet(uint256 amount) external"],
@@ -148,11 +196,12 @@ export async function requestTestTokenFaucet(tokenAddress, decimals = 6, amountH
   }
 }
 
-export async function executeOrderPaymentOnMetaMask(order, rateDoc) {
+export async function executeOrderPaymentOnMetaMask(order, rateDoc, expectedLinkedAddress = "") {
   if (!order.contractAddress || !order.tokenAddress || !order.tokenAmountUnits) {
     throw new Error("Đơn hàng thiếu thông tin Smart Contract hoặc Token.");
   }
 
+  let submittedTxHash = "";
   try {
     let provider = getProviderSafe();
     const net = await provider.getNetwork();
@@ -163,6 +212,30 @@ export async function executeOrderPaymentOnMetaMask(order, rateDoc) {
 
     const signer = await provider.getSigner();
     const payer = (await signer.getAddress()).toLowerCase();
+
+    const expectedAddr = String(expectedLinkedAddress || order.payerWalletAddress || "").toLowerCase();
+    if (expectedAddr && payer !== expectedAddr) {
+      throw new Error(
+        `Ví MetaMask đang chọn (${shortenAddress(payer)}) không khớp với ví đã liên kết tài khoản (${shortenAddress(expectedAddr)}).`
+      );
+    }
+
+    await assertContractDeployed(provider, order.tokenAddress, order.tokenSymbol || "tUSDC");
+    await assertContractDeployed(provider, order.contractAddress, "DA4TutorPayment");
+
+    const paymentContract = new ethers.Contract(
+      order.contractAddress,
+      [
+        "function payOrder(string orderId, address token, uint256 amount) external",
+        "function getOrder(string orderId) view returns (address payer, address token, uint256 amount, uint256 paidAt, bool paid, bool refunded)",
+      ],
+      signer
+    );
+
+    const [, , , , alreadyPaidOnChain] = await paymentContract.getOrder(order.orderCode);
+    if (alreadyPaidOnChain) {
+      throw new Error("Đơn hàng này đã được thanh toán trên Smart Contract.");
+    }
 
     const erc20 = new ethers.Contract(
       order.tokenAddress,
@@ -190,23 +263,29 @@ export async function executeOrderPaymentOnMetaMask(order, rateDoc) {
 
     const currentAllowance = await erc20.allowance(payer, order.contractAddress);
     if (currentAllowance < requiredUnits) {
+      if (currentAllowance > ethers.toBigInt(0)) {
+        const resetTx = await erc20.approve(order.contractAddress, ethers.toBigInt(0));
+        await resetTx.wait();
+      }
       const approveTx = await erc20.approve(order.contractAddress, requiredUnits);
       await approveTx.wait();
     }
 
-    const paymentContract = new ethers.Contract(
-      order.contractAddress,
-      ["function payOrder(string orderId, address token, uint256 amount) external"],
-      signer
-    );
-
     const payTx = await paymentContract.payOrder(order.orderCode, order.tokenAddress, requiredUnits);
+    submittedTxHash = String(payTx.hash || "").toLowerCase();
     const receipt = await payTx.wait();
     return {
       txHash: String(receipt.hash).toLowerCase(),
       payer,
     };
   } catch (err) {
-    throw new Error(translateWalletError(err));
+    const wrapped = new Error(translateWalletError(err));
+    const failedHash =
+      submittedTxHash ||
+      String(err?.receipt?.hash || err?.transactionHash || err?.transaction?.hash || "").toLowerCase();
+    if (/^0x[a-f0-9]{64}$/.test(failedHash)) {
+      wrapped.txHash = failedHash;
+    }
+    throw wrapped;
   }
 }

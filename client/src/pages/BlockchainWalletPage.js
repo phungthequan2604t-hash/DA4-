@@ -24,6 +24,8 @@ export default function BlockchainWalletPage() {
   const [detailModal, setDetailModal] = useState(null);
   const [mmState, setMmState] = useState(null);
   const [fauceting, setFauceting] = useState(false);
+  const [walletRefreshKey, setWalletRefreshKey] = useState(0);
+  const [onChainDetail, setOnChainDetail] = useState(null);
 
   const loadData = async () => {
     setLoading(true);
@@ -58,13 +60,36 @@ export default function BlockchainWalletPage() {
     if (!primaryRate?.tokenAddress) return;
     setFauceting(true);
     try {
-      await requestTestTokenFaucet(primaryRate.tokenAddress, primaryRate.decimals || 6, "500");
+      await requestTestTokenFaucet(
+        primaryRate.tokenAddress,
+        primaryRate.decimals || 6,
+        "500",
+        primaryRate
+      );
+      setWalletRefreshKey((k) => k + 1);
       toast.success(`Đã nhận 500 ${primaryRate.tokenSymbol} thử nghiệm!`);
       loadData();
     } catch (err) {
       toast.error(err.message);
     } finally {
       setFauceting(false);
+    }
+  };
+
+  const handleOpenDetail = async (type, item) => {
+    setDetailModal({ type, item });
+    setOnChainDetail(null);
+    const targetOrderId = type === "order" ? item._id : item.orderId;
+    if (targetOrderId) {
+      const res = await apiRequest(`/api/v1/blockchain/orders/${targetOrderId}`);
+      if (res.success && res.data) {
+        setDetailModal({
+          type,
+          item: type === "order" ? res.data.order || item : res.data.transaction || item,
+          orderInfo: res.data.order || null,
+        });
+        setOnChainDetail(res.data.onChainOrder || null);
+      }
     }
   };
 
@@ -113,6 +138,7 @@ export default function BlockchainWalletPage() {
             linkedWallet={wallet}
             onWalletUpdated={() => loadData()}
             onAccountStateChange={setMmState}
+            refreshTrigger={walletRefreshKey}
           />
 
           <div className="panel-card">
@@ -175,18 +201,24 @@ export default function BlockchainWalletPage() {
             <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
               <h5 className="fw-bold mb-0">Lịch sử giao dịch Blockchain ({filteredTx.length})</h5>
               <div className="btn-group btn-group-sm">
-                {TX_STATUS_TABS.map((t) => (
-                  <button
-                    key={t.key}
-                    type="button"
-                    className={`btn ${
-                      statusTab === t.key ? "btn-primary" : "btn-outline-secondary"
-                    }`}
-                    onClick={() => setStatusTab(t.key)}
-                  >
-                    {t.label}
-                  </button>
-                ))}
+                {TX_STATUS_TABS.map((t) => {
+                  const cnt =
+                    t.key === "all"
+                      ? transactions.length
+                      : transactions.filter((tx) => tx.status === t.key).length;
+                  return (
+                    <button
+                      key={t.key}
+                      type="button"
+                      className={`btn ${
+                        statusTab === t.key ? "btn-primary" : "btn-outline-secondary"
+                      }`}
+                      onClick={() => setStatusTab(t.key)}
+                    >
+                      {t.label} ({cnt})
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -199,8 +231,9 @@ export default function BlockchainWalletPage() {
                     <tr>
                       <th>Mã đơn</th>
                       <th>Transaction Hash</th>
-                      <th>Giá trị</th>
-                      <th>Mạng</th>
+                      <th>Người thanh toán</th>
+                      <th>Gia sư</th>
+                      <th>Số tiền</th>
                       <th>Trạng thái</th>
                       <th>Thời gian</th>
                       <th className="text-end">Chi tiết</th>
@@ -209,10 +242,24 @@ export default function BlockchainWalletPage() {
                   <tbody>
                     {filteredTx.map((tx) => (
                       <tr key={tx._id}>
-                        <td>{tx.orderCode || tx.txType}</td>
+                        <td>
+                          <div className="fw-semibold">{tx.orderCode || tx.txType}</div>
+                          {tx.targetTitle && (
+                            <div className="text-muted" style={{ fontSize: 11 }}>
+                              {tx.targetTitle}
+                            </div>
+                          )}
+                        </td>
                         <td>
                           <code>{tx.txHash ? `${tx.txHash.slice(0, 14)}...` : "—"}</code>
                         </td>
+                        <td>
+                          <div>{tx.payerName || "Sinh viên"}</div>
+                          <div className="text-muted" style={{ fontSize: 11 }}>
+                            <code>{tx.walletAddress ? `${tx.walletAddress.slice(0, 8)}...${tx.walletAddress.slice(-4)}` : ""}</code>
+                          </div>
+                        </td>
+                        <td>{tx.teacherName || "—"}</td>
                         <td>
                           <div>
                             <strong>{tx.tokenAmount} {tx.tokenSymbol}</strong>
@@ -221,7 +268,6 @@ export default function BlockchainWalletPage() {
                             {Number(tx.amountVnd || 0).toLocaleString("vi-VN")} VNĐ
                           </div>
                         </td>
-                        <td>{tx.networkName || `Chain ${tx.networkId}`}</td>
                         <td>{renderStatusTag(tx.status)}</td>
                         <td>{dayjs(tx.createdAt).format("DD/MM/YYYY HH:mm")}</td>
                         <td className="text-end">
@@ -229,7 +275,7 @@ export default function BlockchainWalletPage() {
                             <button
                               type="button"
                               className="btn btn-sm btn-outline-primary"
-                              onClick={() => setDetailModal({ type: "tx", item: tx })}
+                              onClick={() => handleOpenDetail("tx", tx)}
                             >
                               Xem
                             </button>
@@ -295,7 +341,7 @@ export default function BlockchainWalletPage() {
                             <button
                               type="button"
                               className="btn btn-sm btn-outline-secondary"
-                              onClick={() => setDetailModal({ type: "order", item: ord })}
+                              onClick={() => handleOpenDetail("order", ord)}
                             >
                               Chi tiết
                             </button>
@@ -323,7 +369,10 @@ export default function BlockchainWalletPage() {
       <Modal
         title="Chi tiết giao dịch"
         open={Boolean(detailModal)}
-        onCancel={() => setDetailModal(null)}
+        onCancel={() => {
+          setDetailModal(null);
+          setOnChainDetail(null);
+        }}
         footer={null}
       >
         {detailModal && (
@@ -332,13 +381,29 @@ export default function BlockchainWalletPage() {
               <>
                 <div><strong>TxHash:</strong> <code>{detailModal.item.txHash}</code></div>
                 <div><strong>Mã đơn:</strong> {detailModal.item.orderCode}</div>
+                {(detailModal.item.targetTitle || detailModal.orderInfo?.targetTitle) && (
+                  <div><strong>Nội dung:</strong> {detailModal.item.targetTitle || detailModal.orderInfo?.targetTitle}</div>
+                )}
+                <div><strong>Người thanh toán:</strong> {detailModal.item.payerName || detailModal.orderInfo?.payerName || "Sinh viên"}</div>
+                {(detailModal.item.teacherName || detailModal.orderInfo?.teacherName) && (
+                  <div><strong>Gia sư:</strong> {detailModal.item.teacherName || detailModal.orderInfo?.teacherName}</div>
+                )}
                 <div><strong>Ví gửi:</strong> <code>{detailModal.item.walletAddress}</code></div>
                 <div><strong>Contract:</strong> <code>{detailModal.item.contractAddress}</code></div>
                 <div><strong>Số token:</strong> {detailModal.item.tokenAmount} {detailModal.item.tokenSymbol}</div>
                 <div><strong>Quy đổi VNĐ:</strong> {Number(detailModal.item.amountVnd || 0).toLocaleString("vi-VN")} VNĐ</div>
+                <div><strong>Trạng thái:</strong> {renderStatusTag(detailModal.item.status)}</div>
+                <div><strong>Thời gian:</strong> {dayjs(detailModal.item.createdAt).format("DD/MM/YYYY HH:mm:ss")}</div>
                 <div><strong>Block / Confirmations:</strong> #{detailModal.item.blockNumber} ({detailModal.item.confirmations} xác nhận)</div>
                 <div><strong>Gas Fee:</strong> {detailModal.item.gasFeeNative} ETH</div>
                 <div><strong>Mạng:</strong> {detailModal.item.networkName} (Chain ID: {detailModal.item.networkId})</div>
+                {onChainDetail?.deployed && (
+                  <div className="p-2 rounded bg-light border">
+                    <strong>Đối chiếu Smart Contract:</strong>{" "}
+                    {onChainDetail.paid ? "Đã ghi nhận thanh toán on-chain" : "Chưa ghi nhận on-chain"}
+                    {onChainDetail.refunded ? " (Đã hoàn tiền)" : ""}
+                  </div>
+                )}
                 {detailModal.item.errorMessage && (
                   <div className="text-danger"><strong>Lỗi:</strong> {detailModal.item.errorMessage}</div>
                 )}
@@ -347,8 +412,16 @@ export default function BlockchainWalletPage() {
               <>
                 <div><strong>Mã đơn hàng:</strong> {detailModal.item.orderCode}</div>
                 <div><strong>Nội dung:</strong> {detailModal.item.targetTitle}</div>
+                {detailModal.item.payerName && (
+                  <div><strong>Người thanh toán:</strong> {detailModal.item.payerName}</div>
+                )}
+                {detailModal.item.teacherName && (
+                  <div><strong>Gia sư:</strong> {detailModal.item.teacherName}</div>
+                )}
                 <div><strong>Học phí VNĐ:</strong> {Number(detailModal.item.amountVnd).toLocaleString("vi-VN")} VNĐ</div>
                 <div><strong>Phương thức:</strong> {detailModal.item.paymentMethod}</div>
+                <div><strong>Trạng thái:</strong> {renderStatusTag(detailModal.item.status)}</div>
+                <div><strong>Thời gian tạo:</strong> {dayjs(detailModal.item.createdAt).format("DD/MM/YYYY HH:mm:ss")}</div>
                 <div><strong>Tỷ giá lúc tạo:</strong> 1 {detailModal.item.tokenSymbol} = {Number(detailModal.item.exchangeRateVndPerToken).toLocaleString("vi-VN")} VNĐ</div>
                 <div><strong>Số token:</strong> {detailModal.item.tokenAmount} {detailModal.item.tokenSymbol}</div>
                 {detailModal.item.bankReferenceCode && (
@@ -356,6 +429,12 @@ export default function BlockchainWalletPage() {
                 )}
                 {detailModal.item.txHash && (
                   <div><strong>TxHash:</strong> <code>{detailModal.item.txHash}</code></div>
+                )}
+                {onChainDetail?.deployed && (
+                  <div className="p-2 rounded bg-light border">
+                    <strong>Đối chiếu Smart Contract:</strong>{" "}
+                    {onChainDetail.paid ? "Đã ghi nhận thanh toán on-chain" : "Chưa ghi nhận on-chain"}
+                  </div>
                 )}
                 {detailModal.item.failureReason && (
                   <div className="text-danger"><strong>Ghi chú lỗi:</strong> {detailModal.item.failureReason}</div>

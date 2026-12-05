@@ -22,6 +22,11 @@ const {
 } = require("../utils/emailToken.js");
 const { saveBase64Upload } = require("../utils/upload.js");
 const { sendVerificationEmail } = require("../utils/emailService.js");
+const {
+  isAcceptedStatus,
+  buildAppointmentSummary,
+  syncCompletedSessionToLearningRecord,
+} = require("../utils/appointments.js");
 
 const EMAIL_VERIFICATION_TTL_MS = 5 * 60 * 1000;
 const EMAIL_VERIFICATION_RESEND_COOLDOWN_MS = 60 * 1000;
@@ -1741,11 +1746,70 @@ const appointmentListController = async (req, res) => {
     const role = req.user?.role || req.body.role;
     const idName = role === "student" ? "studentID" : "teacherID";
     const id = req.user?.id || req.body.userId;
-    const appointments = await Session.find({ [idName]: id })
+
+    const allAppointments = await Session.find({ [idName]: id })
       .populate("teacherID", "name email speciality avatar degree teachingMode hourlyRate")
       .populate("studentID", "name email avatar studentCode major learningTags")
-      .sort({ scheduleDateTime: -1, createdAt: -1 });
-    return res.status(200).json(appointments);
+      .sort({ scheduleDateTime: -1, createdAt: -1 })
+      .lean();
+
+    const summary = buildAppointmentSummary(allAppointments);
+
+    const status = String(req.query?.status || "all").trim();
+    const date = String(req.query?.date || "").trim();
+    const search = String(req.query?.search || "").trim().toLowerCase();
+
+    const filtered = allAppointments.filter((app) => {
+      if (status && status !== "all") {
+        if (isAcceptedStatus(status)) {
+          if (!isAcceptedStatus(app.status)) return false;
+        } else if (app.status !== status) {
+          return false;
+        }
+      }
+      if (date) {
+        const appDate = app.date || String(app.scheduleDateTime || "").slice(0, 10);
+        if (appDate !== date && !String(app.scheduleDateTime || "").startsWith(date)) {
+          return false;
+        }
+      }
+      if (search) {
+        const teacherName = String(app.teacherID?.name || "").toLowerCase();
+        const studentName = String(app.studentID?.name || "").toLowerCase();
+        const subject = String(app.subject || "").toLowerCase();
+        const speciality = String(app.teacherID?.speciality || "").toLowerCase();
+        if (
+          !teacherName.includes(search) &&
+          !studentName.includes(search) &&
+          !subject.includes(search) &&
+          !speciality.includes(search)
+        ) {
+          return false;
+        }
+      }
+      return true;
+    });
+
+    const hasPaging = req.query?.page !== undefined || req.query?.limit !== undefined;
+    const page = Math.max(1, parseInt(req.query?.page, 10) || 1);
+    const limit = hasPaging
+      ? Math.min(100, Math.max(1, parseInt(req.query?.limit, 10) || 8))
+      : filtered.length || 1;
+    const items = hasPaging ? filtered.slice((page - 1) * limit, page * limit) : filtered;
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        items,
+        summary,
+        pagination: {
+          page,
+          limit,
+          total: filtered.length,
+          totalPages: Math.max(1, Math.ceil(filtered.length / limit)),
+        },
+      },
+    });
   } catch (err) {
     return res.status(500).json({ success: false, message: err.message });
   }
@@ -1801,6 +1865,7 @@ const updateAppointmentController = async (req, res) => {
       changedAt: new Date(),
     });
     await appointment.save();
+    await syncCompletedSessionToLearningRecord(appointment);
 
     if (role === "student" && status === "cancelled") {
       const student = await Student.findById(userId).select("name").lean();
@@ -1931,6 +1996,7 @@ const rescheduleAppointmentController = async (req, res) => {
       requestedAt: new Date(),
     };
     await appointment.save();
+    await syncCompletedSessionToLearningRecord(appointment);
 
     const recipientId = role === "student" ? appointment.teacherID : appointment.studentID;
     const recipientRole = role === "student" ? "teacher" : "student";
@@ -2048,6 +2114,7 @@ const respondRescheduleController = async (req, res) => {
 
     appointment.rescheduleRequest.status = decision;
     await appointment.save();
+    await syncCompletedSessionToLearningRecord(appointment);
 
     const recipientId =
       appointment.rescheduleRequest.requestedByRole === "student"
@@ -2124,6 +2191,7 @@ const confirmCompletionController = async (req, res) => {
       changedAt: new Date(),
     });
     await appointment.save();
+    await syncCompletedSessionToLearningRecord(appointment);
 
     const recipientId = role === "student" ? appointment.teacherID : appointment.studentID;
     const recipientRole = role === "student" ? "teacher" : "student";
@@ -2181,6 +2249,7 @@ const reportNoShowController = async (req, res) => {
       changedAt: new Date(),
     });
     await appointment.save();
+    await syncCompletedSessionToLearningRecord(appointment);
 
     const recipientId = role === "student" ? appointment.teacherID : appointment.studentID;
     const recipientRole = role === "student" ? "teacher" : "student";

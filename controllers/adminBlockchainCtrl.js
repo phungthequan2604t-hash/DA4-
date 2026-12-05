@@ -11,7 +11,7 @@ const Notification = require("../models/notificationModel");
 const AdminLog = require("../models/adminLogModel");
 const { RankingConfig, WeeklyTopSnapshot } = require("../models/tutorRankingModel");
 const { TutorEarning, TutorPayout } = require("../models/tutorEarningModel");
-const { applyPaidOrderToTarget } = require("./blockchainCtrl");
+const { applyPaidOrderToTarget, enrichOrdersAndTransactions } = require("./blockchainCtrl");
 const {
   computeTutorLeaderboard,
   getOrCreateRankingConfig,
@@ -41,12 +41,13 @@ async function writeAdminLog(req, action, targetType, targetId, summary) {
 const getAdminBlockchainOverviewController = async (req, res) => {
   try {
     await ensureDefaultExchangeRates();
-    const [wallets, orders, transactions, rates] = await Promise.all([
+    const [wallets, rawOrders, rawTransactions, rates] = await Promise.all([
       Wallet.find().sort({ updatedAt: -1 }).lean(),
       PaymentOrder.find().sort({ createdAt: -1 }).limit(200).lean(),
       BlockchainTransaction.find().sort({ createdAt: -1 }).limit(200).lean(),
       ExchangeRate.find().sort({ networkId: 1 }).lean(),
     ]);
+    const { orders, transactions } = await enrichOrdersAndTransactions(rawOrders, rawTransactions);
 
     return res.status(200).send({
       success: true,
@@ -171,8 +172,8 @@ const upsertExchangeRateAdminController = async (req, res) => {
       tokenAddress = "",
       decimals = 6,
       vndPerToken = 25000,
-      networkId = 31337,
-      networkName = "Hardhat Localhost",
+      networkId = 1337,
+      networkName = "Hardhat Localhost (1337)",
       rpcUrl = "",
       explorerUrl = "",
       paymentContractAddress = "",
@@ -188,7 +189,7 @@ const upsertExchangeRateAdminController = async (req, res) => {
       tokenAddress: String(tokenAddress).trim().toLowerCase(),
       decimals: Number(decimals || 6),
       vndPerToken: Math.max(1, Number(vndPerToken || 25000)),
-      networkId: Number(networkId || 31337),
+      networkId: Number(networkId || 1337),
       networkName: String(networkName).trim(),
       rpcUrl: String(rpcUrl).trim(),
       explorerUrl: String(explorerUrl).trim(),

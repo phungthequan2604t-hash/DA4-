@@ -7,6 +7,7 @@ const Review = require("../models/reviewModel.js");
 const Notification = require("../models/notificationModel.js");
 const Report = require("../models/reportModel.js");
 const { analyzeSurveyToTags, scoreTeacherForStudent } = require("../utils/matching.js");
+const { buildAppointmentSummary, isAcceptedStatus } = require("../utils/appointments.js");
 
 function normalizeStringArray(input) {
   if (Array.isArray(input)) {
@@ -54,21 +55,10 @@ const getStudentDashboardController = async (req, res) => {
       });
     }
 
-    const summary = {
-      total: appointments.length,
-      upcoming: appointments.filter(
-        (a) => a.status === "accepted" || a.status === "confirmed" || a.status === "pending"
-      ).length,
-      pending: appointments.filter((a) => a.status === "pending").length,
-      accepted: appointments.filter((a) => a.status === "accepted" || a.status === "confirmed")
-        .length,
-      completed: appointments.filter((a) => a.status === "completed").length,
-      cancelled: appointments.filter((a) => a.status === "cancelled").length,
-      rejected: appointments.filter((a) => a.status === "rejected").length,
-    };
+    const summary = buildAppointmentSummary(appointments);
 
     const upcomingAppointments = appointments
-      .filter((a) => a.status === "accepted" || a.status === "confirmed" || a.status === "pending")
+      .filter((a) => isAcceptedStatus(a.status) || a.status === "pending")
       .slice(0, 4);
 
     const recentActivities = [...appointments]

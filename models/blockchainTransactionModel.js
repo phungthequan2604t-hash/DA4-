@@ -68,7 +68,7 @@ const blockchainTransactionSchema = new mongoose.Schema(
     },
     networkId: {
       type: Number,
-      default: 31337,
+      default: 1337,
     },
     networkName: {
       type: String,
