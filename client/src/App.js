@@ -1,3 +1,4 @@
+import VndWalletPage from "./pages/VndWalletPage";
 import ForumPosts from "./pages/ForumPosts";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import React from "react";
@@ -50,6 +51,8 @@ function App() {
       <BrowserRouter>
         <Toaster position="top-center" reverseOrder={false} />
         <Routes>
+          <Route path="/vnd-wallet" element={<ProtectedRoute allowedRoles={["student"]}><VndWalletPage /></ProtectedRoute>} />
+          <Route path="/admin/vnd-wallet" element={<ProtectedRoute allowedRoles={["admin"]} redirectTo="/admin/login"><VndWalletPage /></ProtectedRoute>} />
           <Route path="/" element={<LandingPage />} />
           <Route path="/top-tutors" element={<TopTutorsPage />} />
 

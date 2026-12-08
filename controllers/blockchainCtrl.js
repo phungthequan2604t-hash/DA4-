@@ -1,3 +1,4 @@
+const {getRateBps, splitFee} = require("../utils/platformFee");
 const {validCredential, publicCredential} = require("../utils/credentials");
 const crypto = require("crypto");
 const mongoose = require("mongoose");
@@ -22,12 +23,176 @@ const {
   verifyWalletSignature,
   ensureDefaultExchangeRates,
   verifyPaymentTransaction,
+  getOnChainOrderState,
+  verifyContractsDeployedOnRpc,
   hashCertificateDocument,
   verifyCertificateOnChain,
 } = require("../utils/blockchain");
 
+async function enrichOrdersAndTransactions(orders = [], transactions = []) {
+  const orderList = Array.isArray(orders) ? orders : [];
+  const txList = Array.isArray(transactions) ? transactions : [];
+
+  const orderById = new Map(orderList.map((o) => [String(o._id), o]));
+  const missingOrderIds = [
+    ...new Set(
+      txList
+        .map((t) => (t.orderId ? String(t.orderId) : ""))
+        .filter((id) => id && !orderById.has(id))
+    ),
+  ];
+  if (missingOrderIds.length > 0) {
+    const extraOrders = await PaymentOrder.find({ _id: { $in: missingOrderIds } }).lean();
+    for (const o of extraOrders) orderById.set(String(o._id), o);
+  }
+
+  const allOrders = [...orderById.values()];
+  const userIds = [
+    ...new Set(
+      [...allOrders.map((o) => o.userId), ...txList.map((t) => t.userId)]
+        .filter(Boolean)
+        .map(String)
+    ),
+  ];
+  const sessionIds = [
+    ...new Set(
+      allOrders
+        .filter((o) => o.targetType === "session" && o.targetId)
+        .map((o) => String(o.targetId))
+    ),
+  ];
+  const courseIds = [
+    ...new Set(
+      allOrders
+        .filter((o) => o.targetType === "course" && o.targetId)
+        .map((o) => String(o.targetId))
+    ),
+  ];
+  const retakeIds = [
+    ...new Set(
+      allOrders
+        .filter((o) => o.targetType === "retake" && o.targetId)
+        .map((o) => String(o.targetId))
+    ),
+  ];
+
+  const [students, teachers, sessions, courses, retakes] = await Promise.all([
+    userIds.length
+      ? Student.find({ _id: { $in: userIds } }).select("name email").lean()
+      : [],
+    userIds.length
+      ? Teacher.find({ _id: { $in: userIds } }).select("name email").lean()
+      : [],
+    sessionIds.length
+      ? Session.find({ _id: { $in: sessionIds } })
+          .populate("teacherID", "name email")
+          .select("teacherID subject scheduleDateTime date startTime endTime paymentStatus")
+          .lean()
+      : [],
+    courseIds.length
+      ? Course.find({ _id: { $in: courseIds } })
+          .populate("teacherID", "name email")
+          .select("teacherID teacherName title subject")
+          .lean()
+      : [],
+    retakeIds.length
+      ? Retake.find({ _id: { $in: retakeIds } })
+          .populate("newTeacherID", "name email")
+          .populate("originalCourseID", "title teacherName")
+          .lean()
+      : [],
+  ]);
+
+  const userMap = new Map();
+  for (const s of students) userMap.set(String(s._id), { name: s.name, email: s.email });
+  for (const t of teachers) {
+    if (!userMap.has(String(t._id))) userMap.set(String(t._id), { name: t.name, email: t.email });
+  }
+  const sessionMap = new Map(sessions.map((s) => [String(s._id), s]));
+  const courseMap = new Map(courses.map((c) => [String(c._id), c]));
+  const retakeMap = new Map(retakes.map((r) => [String(r._id), r]));
+
+  const resolveTargetInfo = (order) => {
+    if (!order) return { teacherName: "", teacherEmail: "", targetTitle: "", targetType: "" };
+    if (order.targetType === "session") {
+      const s = sessionMap.get(String(order.targetId));
+      return {
+        teacherName: s?.teacherID?.name || "",
+        teacherEmail: s?.teacherID?.email || "",
+        targetTitle: order.targetTitle || s?.subject || "Buổi học 1:1",
+        targetType: order.targetType,
+        targetId: order.targetId,
+      };
+    }
+    if (order.targetType === "course") {
+      const c = courseMap.get(String(order.targetId));
+      return {
+        teacherName: c?.teacherID?.name || c?.teacherName || "",
+        teacherEmail: c?.teacherID?.email || "",
+        targetTitle: order.targetTitle || c?.title || "Khóa học",
+        targetType: order.targetType,
+        targetId: order.targetId,
+      };
+    }
+    if (order.targetType === "retake") {
+      const r = retakeMap.get(String(order.targetId));
+      return {
+        teacherName: r?.newTeacherID?.name || r?.originalCourseID?.teacherName || "",
+        teacherEmail: r?.newTeacherID?.email || "",
+        targetTitle: order.targetTitle || r?.originalCourseID?.title || "Học lại",
+        targetType: order.targetType,
+        targetId: order.targetId,
+      };
+    }
+    return {
+      teacherName: "",
+      teacherEmail: "",
+      targetTitle: order.targetTitle || "",
+      targetType: order.targetType || "",
+      targetId: order.targetId,
+    };
+  };
+
+  const enrichedOrders = orderList.map((o) => {
+    const payer = userMap.get(String(o.userId)) || {};
+    const targetInfo = resolveTargetInfo(o);
+    return {
+      ...o,
+      payerName: payer.name || "",
+      payerEmail: payer.email || "",
+      teacherName: targetInfo.teacherName,
+      teacherEmail: targetInfo.teacherEmail,
+    };
+  });
+
+  const enrichedTransactions = txList.map((t) => {
+    const ord = t.orderId ? orderById.get(String(t.orderId)) : null;
+    const payer = userMap.get(String(t.userId || ord?.userId || "")) || {};
+    const targetInfo = resolveTargetInfo(ord);
+    return {
+      ...t,
+      payerName: payer.name || "",
+      payerEmail: payer.email || "",
+      teacherName: targetInfo.teacherName,
+      teacherEmail: targetInfo.teacherEmail,
+      targetTitle: targetInfo.targetTitle,
+      targetType: targetInfo.targetType,
+      targetId: targetInfo.targetId,
+    };
+  });
+
+  return { orders: enrichedOrders, transactions: enrichedTransactions };
+}
+
 async function applyPaidOrderToTarget(order, adminId = null) {
   if (!order || order.appliedToTarget) return;
+
+  const claimed = await PaymentOrder.findOneAndUpdate(
+    { _id: order._id, appliedToTarget: false },
+    { $set: { appliedToTarget: true } },
+    { new: true }
+  );
+  if (!claimed) return;
 
   if (order.targetType === "course") {
     const course = await Course.findById(order.targetId);
@@ -68,7 +233,7 @@ async function applyPaidOrderToTarget(order, adminId = null) {
     if (retake) {
       retake.paymentStatus = "paid";
       retake.paymentHistory.push({
-        amount: order.amountVnd,
+        amount: order.baseAmountVnd ?? order.amountVnd,
         method:
           order.paymentMethod === "metamask_token"
             ? `MetaMask (${order.tokenAmount} ${order.tokenSymbol})`
@@ -94,6 +259,9 @@ async function applyPaidOrderToTarget(order, adminId = null) {
       session.paymentStatus = "paid";
       session.paymentMethod = order.paymentMethod;
       session.paymentOrderId = order._id;
+      if (!session.priceVnd || session.priceVnd <= 0) {
+        session.priceVnd = order.baseAmountVnd ?? order.amountVnd;
+      }
       await session.save();
 
       const existingEarning = await TutorEarning.findOne({ sourceId: `session:${session._id}` });
@@ -104,10 +272,10 @@ async function applyPaidOrderToTarget(order, adminId = null) {
           sourceType: "session",
           sourceId: `session:${session._id}`,
           periodKey,
-          grossAmountVnd: order.amountVnd,
+          grossAmountVnd: order.baseAmountVnd ?? order.amountVnd,
           bonusAmountVnd: 0,
           deductionAmountVnd: 0,
-          netAmountVnd: order.amountVnd,
+          netAmountVnd: order.baseAmountVnd ?? order.amountVnd,
           reason: `Học phí buổi dạy 1:1 (${session.subject || "Gia sư"}) - Đơn ${order.orderCode}`,
           status: session.status === "completed" ? "approved" : "pending",
           verifiedByAdminId: adminId,
@@ -122,11 +290,19 @@ async function applyPaidOrderToTarget(order, adminId = null) {
         type: "appointment",
         relatedId: session._id,
       });
+
+      await Notification.create({
+        recipientId: session.teacherID,
+        recipientRole: "teacher",
+        title: "Sinh viên đã thanh toán học phí",
+        message: `Lịch hẹn "${session.subject || "1:1"}" (${order.amountVnd.toLocaleString("vi-VN")} VNĐ) đã được thanh toán qua đơn ${order.orderCode}.`,
+        type: "appointment",
+        relatedId: session._id,
+      });
     }
   }
 
   order.appliedToTarget = true;
-  await order.save();
 }
 
 const getBlockchainConfigController = async (req, res) => {
@@ -141,6 +317,7 @@ const getBlockchainConfigController = async (req, res) => {
       success: true,
       data: {
         rates,
+        platformFeeBps: await getRateBps(),
         abis: {
           DA4TestUSDC: deployed?.contracts?.DA4TestUSDC?.abi || [],
           DA4TutorPayment: deployed?.contracts?.DA4TutorPayment?.abi || [],
@@ -168,11 +345,12 @@ const getMyWalletController = async (req, res) => {
     const userId = req.user.id;
     const userRole = req.user.role;
 
-    const [wallet, orders, transactions] = await Promise.all([
+    const [wallet, rawOrders, rawTransactions] = await Promise.all([
       Wallet.findOne({ userId, userRole }).lean(),
       PaymentOrder.find({ userId }).sort({ createdAt: -1 }).limit(100).lean(),
       BlockchainTransaction.find({ userId }).sort({ createdAt: -1 }).limit(100).lean(),
     ]);
+    const { orders, transactions } = await enrichOrdersAndTransactions(rawOrders, rawTransactions);
 
     return res.status(200).send({
       success: true,
@@ -217,7 +395,7 @@ const requestWalletNonceController = async (req, res) => {
 
     const nonce = crypto.randomBytes(16).toString("hex");
     const issuedAt = new Date().toISOString();
-    const chainIdNum = Number(networkId || 31337);
+    const chainIdNum = Number(networkId || process.env.BLOCKCHAIN_CHAIN_ID || 31337);
     const domain = req.headers.host || "localhost:3000";
     const message = buildSiweMessage({
       domain,
@@ -393,6 +571,9 @@ const createPaymentOrderController = async (req, res) => {
       if ((course.students || []).some((s) => String(s) === studentId)) {
         return res.status(409).send({ success: false, message: "Bạn đã đăng ký khóa học này rồi" });
       }
+      if ((course.students || []).length >= Number(course.capacity || 0)) {
+        return res.status(409).send({ success: false, message: "Khóa học đã đủ sĩ số" });
+      }
       amountVnd = resolveVndPrice(course.fee, course.feeVnd);
       targetTitle = `Khóa học: ${course.title}`;
     } else if (targetType === "session") {
@@ -403,7 +584,12 @@ const createPaymentOrderController = async (req, res) => {
       if (session.paymentStatus === "paid") {
         return res.status(409).send({ success: false, message: "Lịch hẹn này đã được thanh toán rồi" });
       }
-      amountVnd = resolveVndPrice(session.teacherID?.hourlyRate, session.priceVnd);
+      const periodsCount = Math.max(1, Number(session.payPeriods || 1));
+      const unitRate = Number(session.payRatePerPeriod || session.teacherID?.hourlyRate || 0);
+      amountVnd =
+        Number(session.priceVnd || 0) > 0
+          ? Number(session.priceVnd)
+          : resolveVndPrice(unitRate * periodsCount, 0);
       targetTitle = `Đặt lịch gia sư ${session.teacherID?.name || ""} (${session.subject || "1:1"})`;
     } else if (targetType === "retake") {
       const retake = await Retake.findById(targetId).populate("originalCourseID", "title fee feeVnd").lean();
@@ -441,6 +627,20 @@ const createPaymentOrderController = async (req, res) => {
       });
     }
 
+    const inProgressOrder = await PaymentOrder.findOne({
+      userId: studentId,
+      targetType,
+      targetId,
+      status: { $in: ["confirming", "awaiting_verification"] },
+    }).lean();
+    if (inProgressOrder) {
+      return res.status(409).send({
+        success: false,
+        message: "Mục này đang có đơn hàng chờ xác nhận thanh toán, vui lòng không thanh toán trùng",
+        data: inProgressOrder,
+      });
+    }
+
     // Hết hạn các đơn pending cũ cho cùng mục để giữ thống nhất 1 đơn hiện hành
     await PaymentOrder.updateMany(
       { userId: studentId, targetType, targetId, status: { $in: ["pending"] } },
@@ -461,8 +661,17 @@ const createPaymentOrderController = async (req, res) => {
           message: "Hệ thống chưa cấu hình Smart Contract thanh toán cho mạng Blockchain này",
         });
       }
+      const rpcCheck = await verifyContractsDeployedOnRpc(rateDoc);
+      if (!rpcCheck.ok) {
+        return res.status(503).send({
+          success: false,
+          message: rpcCheck.reason,
+        });
+      }
     }
 
+    const fee = splitFee(amountVnd, await getRateBps());
+    amountVnd = fee.amountVnd;
     const quote = rateDoc
       ? calculateTokenQuote(amountVnd, rateDoc.vndPerToken, rateDoc.decimals || 6)
       : { tokenAmount: "0", tokenAmountUnits: "0" };
@@ -482,7 +691,7 @@ const createPaymentOrderController = async (req, res) => {
       targetId,
       targetTitle,
       paymentMethod,
-      amountVnd,
+      ...fee,
       exchangeRateVndPerToken: rateDoc?.vndPerToken || 25000,
       tokenSymbol: rateDoc?.tokenSymbol || "tUSDC",
       tokenAddress: rateDoc?.tokenAddress || "",
@@ -490,7 +699,7 @@ const createPaymentOrderController = async (req, res) => {
       tokenAmount: quote.tokenAmount,
       tokenAmountUnits: quote.tokenAmountUnits,
       networkId: rateDoc?.networkId || 31337,
-      networkName: rateDoc?.networkName || "Hardhat Localhost",
+      networkName: rateDoc?.networkName || "Hardhat Localhost (31337)",
       contractAddress: rateDoc?.paymentContractAddress || "",
       treasuryAddress: rateDoc?.treasuryAddress || "",
       payerWalletAddress: linkedWallet?.walletAddress || "",
@@ -593,6 +802,20 @@ const verifyMetaMaskOrderController = async (req, res) => {
       return res.status(409).send({
         success: false,
         message: "Transaction Hash này đã được sử dụng cho một đơn hàng khác",
+      });
+    }
+
+    const alreadyPaidSameTarget = await PaymentOrder.findOne({
+      _id: { $ne: order._id },
+      userId: order.userId,
+      targetType: order.targetType,
+      targetId: order.targetId,
+      status: "paid",
+    }).lean();
+    if (alreadyPaidSameTarget) {
+      return res.status(409).send({
+        success: false,
+        message: "Mục thanh toán này đã được thanh toán thành công ở một đơn hàng khác",
       });
     }
 
@@ -711,34 +934,47 @@ const verifyMetaMaskOrderController = async (req, res) => {
       });
     }
 
-    // Confirmed!
-    order.txHash = txHash;
-    order.payerWalletAddress = verification.payer || order.payerWalletAddress;
-    order.confirmations = verification.confirmations || 1;
-    order.status = "paid";
-    order.verifiedAt = new Date();
-    order.failureReason = "";
-    await order.save();
+    // Confirmed! Atomic transition to paid so concurrent calls cannot double-confirm.
+    const confirmedOrder = await PaymentOrder.findOneAndUpdate(
+      { _id: order._id, status: { $ne: "paid" } },
+      {
+        $set: {
+          txHash,
+          payerWalletAddress: verification.payer || order.payerWalletAddress,
+          confirmations: verification.confirmations || 1,
+          status: "paid",
+          verifiedAt: new Date(),
+          failureReason: "",
+        },
+      },
+      { new: true }
+    );
+    if (!confirmedOrder) {
+      return res.status(409).send({
+        success: false,
+        message: "Đơn hàng này đã được xác nhận thanh toán trước đó",
+      });
+    }
 
     await BlockchainTransaction.findOneAndUpdate(
       { txHash },
       {
         $set: {
           txHash,
-          orderId: order._id,
-          orderCode: order.orderCode,
-          userId: order.userId,
-          userRole: order.userRole,
+          orderId: confirmedOrder._id,
+          orderCode: confirmedOrder.orderCode,
+          userId: confirmedOrder.userId,
+          userRole: confirmedOrder.userRole,
           txType: "payment",
           walletAddress: verification.payer,
-          toAddress: order.treasuryAddress,
-          contractAddress: order.contractAddress,
-          tokenAddress: order.tokenAddress,
-          tokenSymbol: order.tokenSymbol,
-          tokenAmount: order.tokenAmount,
-          amountVnd: order.amountVnd,
-          networkId: order.networkId,
-          networkName: order.networkName,
+          toAddress: confirmedOrder.treasuryAddress,
+          contractAddress: confirmedOrder.contractAddress,
+          tokenAddress: confirmedOrder.tokenAddress,
+          tokenSymbol: confirmedOrder.tokenSymbol,
+          tokenAmount: confirmedOrder.tokenAmount,
+          amountVnd: confirmedOrder.amountVnd,
+          networkId: confirmedOrder.networkId,
+          networkName: confirmedOrder.networkName,
           explorerTxUrl,
           blockNumber: verification.blockNumber || 0,
           gasUsed: verification.gasUsed || "0",
@@ -751,12 +987,12 @@ const verifyMetaMaskOrderController = async (req, res) => {
       { upsert: true, new: true }
     );
 
-    await applyPaidOrderToTarget(order);
+    await applyPaidOrderToTarget(confirmedOrder);
 
     return res.status(200).send({
       success: true,
       message: "Đã xác minh giao dịch Blockchain thành công và cập nhật trạng thái đơn hàng!",
-      data: order,
+      data: confirmedOrder,
     });
   } catch (error) {
     return res.status(500).send({
@@ -797,9 +1033,10 @@ const requestOrderRefundController = async (req, res) => {
 
 const getMyOrdersController = async (req, res) => {
   try {
-    const orders = await PaymentOrder.find({ userId: req.user.id })
+    const rawOrders = await PaymentOrder.find({ userId: req.user.id })
       .sort({ createdAt: -1 })
       .lean();
+    const { orders } = await enrichOrdersAndTransactions(rawOrders, []);
     return res.status(200).send({ success: true, data: orders });
   } catch (error) {
     return res.status(500).send({ success: false, message: "Không thể tải danh sách đơn hàng" });
@@ -808,20 +1045,38 @@ const getMyOrdersController = async (req, res) => {
 
 const getOrderDetailController = async (req, res) => {
   try {
-    const order = await PaymentOrder.findById(req.params.id).lean();
-    if (!order) {
+    const rawOrder = await PaymentOrder.findById(req.params.id).lean();
+    if (!rawOrder) {
       return res.status(404).send({ success: false, message: "Không tìm thấy đơn hàng" });
     }
-    if (req.user.role !== "admin" && String(order.userId) !== String(req.user.id)) {
+    if (req.user.role !== "admin" && String(rawOrder.userId) !== String(req.user.id)) {
       return res.status(403).send({ success: false, message: "Bạn không có quyền xem đơn hàng này" });
     }
-    const tx = order.txHash
-      ? await BlockchainTransaction.findOne({ txHash: order.txHash }).lean()
+    const rawTx = rawOrder.txHash
+      ? await BlockchainTransaction.findOne({ txHash: rawOrder.txHash }).lean()
       : null;
+
+    const enriched = await enrichOrdersAndTransactions([rawOrder], rawTx ? [rawTx] : []);
+    const rateDoc = await ExchangeRate.findOne({
+      networkId: rawOrder.networkId,
+      tokenSymbol: rawOrder.tokenSymbol,
+    }).lean();
+    const onChainOrder =
+      rawOrder.paymentMethod === "metamask_token" && rawOrder.contractAddress
+        ? await getOnChainOrderState({
+            orderCode: rawOrder.orderCode,
+            contractAddress: rawOrder.contractAddress,
+            rateDoc,
+          })
+        : null;
 
     return res.status(200).send({
       success: true,
-      data: { order, transaction: tx },
+      data: {
+        order: enriched.orders[0] || rawOrder,
+        transaction: enriched.transactions[0] || rawTx,
+        onChainOrder,
+      },
     });
   } catch (error) {
     return res.status(500).send({ success: false, message: "Không thể tải chi tiết đơn hàng" });
@@ -872,6 +1127,7 @@ const verifyPublicCertificateController = async (req, res) => {
 
 module.exports = {
   applyPaidOrderToTarget,
+  enrichOrdersAndTransactions,
   getBlockchainConfigController,
   getMyWalletController,
   requestWalletNonceController,

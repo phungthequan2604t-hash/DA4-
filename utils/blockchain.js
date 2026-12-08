@@ -13,8 +13,13 @@ const EXPLORER_BASES = {
   80002: "https://amoy.polygonscan.com",
   56: "https://bscscan.com",
   97: "https://testnet.bscscan.com",
+  1337: "",
   31337: "",
 };
+
+function getDefaultChainId() {
+  return Number(process.env.BLOCKCHAIN_CHAIN_ID || 31337);
+}
 
 function loadDeployedConfig() {
   try {
@@ -44,7 +49,7 @@ function buildSiweMessage({
   address,
   statement = "Xác nhận liên kết ví MetaMask với tài khoản TutorBooking DA4.",
   uri = "http://localhost:3000",
-  chainId = 31337,
+  chainId = getDefaultChainId(),
   nonce,
   issuedAt = new Date().toISOString(),
   role = "student",
@@ -76,7 +81,8 @@ function verifyWalletSignature(message, signature, expectedAddress) {
 async function ensureDefaultExchangeRates() {
   const deployed = loadDeployedConfig();
   const chainId = Number(process.env.BLOCKCHAIN_CHAIN_ID || deployed?.chainId || 31337);
-  const rpcUrl = process.env.BLOCKCHAIN_RPC_URL || (chainId === 31337 ? "http://127.0.0.1:8545" : "");
+  const isLocalHardhat = chainId === 1337 || chainId === 31337;
+  const rpcUrl = process.env.BLOCKCHAIN_RPC_URL || (isLocalHardhat ? "http://127.0.0.1:8545" : "");
   const usdcAddress = (
     process.env.TEST_USDC_ADDRESS ||
     deployed?.contracts?.DA4TestUSDC?.address ||
@@ -98,6 +104,7 @@ async function ensureDefaultExchangeRates() {
     ""
   ).toLowerCase();
 
+
   let rate = await ExchangeRate.findOne({ networkId: chainId, tokenSymbol: "tUSDC" });
   if (!rate) {
     rate = await ExchangeRate.create({
@@ -108,20 +115,23 @@ async function ensureDefaultExchangeRates() {
       vndPerToken: Number(process.env.DEFAULT_VND_PER_USDC || 25000),
       networkId: chainId,
       networkName:
-        chainId === 31337
-          ? "Hardhat Localhost (Testnet)"
-          : process.env.BLOCKCHAIN_NETWORK_NAME || `Chain ${chainId}`,
+        process.env.BLOCKCHAIN_NETWORK_NAME ||
+        (isLocalHardhat ? `Hardhat Localhost (${chainId})` : `Chain ${chainId}`),
       rpcUrl,
       explorerUrl: EXPLORER_BASES[chainId] || "",
       paymentContractAddress: paymentAddress,
       certificateContractAddress: certAddress,
       treasuryAddress,
-      confirmationsRequired: chainId === 31337 ? 1 : 2,
+      confirmationsRequired: isLocalHardhat ? 1 : 2,
       isTestnet: true,
       isActive: true,
     });
   } else if (deployed && Number(deployed.chainId) === chainId) {
     let dirty = false;
+    if (!rate.isActive) {
+      rate.isActive = true;
+      dirty = true;
+    }
     if (usdcAddress && rate.tokenAddress !== usdcAddress) {
       rate.tokenAddress = usdcAddress;
       dirty = true;
@@ -140,6 +150,10 @@ async function ensureDefaultExchangeRates() {
     }
     if (rpcUrl && !rate.rpcUrl) {
       rate.rpcUrl = rpcUrl;
+      dirty = true;
+    }
+    if (process.env.BLOCKCHAIN_NETWORK_NAME && rate.networkName !== process.env.BLOCKCHAIN_NETWORK_NAME) {
+      rate.networkName = process.env.BLOCKCHAIN_NETWORK_NAME;
       dirty = true;
     }
     if (dirty) await rate.save();
@@ -263,6 +277,31 @@ async function verifyPaymentTransaction({
     };
   }
 
+  try {
+    const paymentContract = new ethers.Contract(expectedContractAddress, PAYMENT_EVENT_ABI, provider);
+    const [onChainPayer, onChainToken, onChainAmount, , onChainPaid] = await paymentContract.getOrder(
+      expectedOrderCode
+    );
+    if (!onChainPaid) {
+      return {
+        status: "failed",
+        reason: "Trạng thái đơn hàng trên Smart Contract chưa được đánh dấu đã thanh toán",
+      };
+    }
+    if (
+      String(onChainPayer).toLowerCase() !== String(matchedEvent.payer).toLowerCase() ||
+      String(onChainToken).toLowerCase() !== String(matchedEvent.token).toLowerCase() ||
+      BigInt(onChainAmount.toString()) < BigInt(expectedTokenUnits)
+    ) {
+      return {
+        status: "failed",
+        reason: "Dữ liệu đơn hàng trên Smart Contract không khớp với giao dịch",
+      };
+    }
+  } catch {
+    // fallback to verified OrderPaid log if view call is unavailable
+  }
+
   const gasUsed = receipt.gasUsed ? receipt.gasUsed.toString() : "0";
   const gasPrice = receipt.gasPrice || tx.gasPrice || 0n;
   const gasFeeNative = receipt.gasUsed
@@ -334,10 +373,71 @@ async function registerCertificateOnChain({ certCode, documentHash, rateDoc }) {
     onChain: true,
     txHash: String(receipt.hash).toLowerCase(),
     blockNumber: Number(receipt.blockNumber || 0),
-    networkId: Number(rateDoc?.networkId || 31337),
+    networkId: Number(rateDoc?.networkId || getDefaultChainId()),
     networkName: rateDoc?.networkName || "Blockchain",
-    explorerTxUrl: getExplorerTxUrl(rateDoc?.networkId || 31337, receipt.hash, rateDoc?.explorerUrl),
+    explorerTxUrl: getExplorerTxUrl(rateDoc?.networkId || getDefaultChainId(), receipt.hash, rateDoc?.explorerUrl),
   };
+}
+
+async function getOnChainOrderState({ orderCode, contractAddress, rateDoc }) {
+  if (!orderCode || !contractAddress || !ethers.isAddress(contractAddress)) {
+    return null;
+  }
+  const rpcUrl = getRpcUrlForRate(rateDoc);
+  if (!rpcUrl) return null;
+  try {
+    const provider = new ethers.JsonRpcProvider(rpcUrl);
+    const code = await provider.getCode(contractAddress);
+    if (!code || code === "0x") {
+      return { deployed: false };
+    }
+    const contract = new ethers.Contract(contractAddress, PAYMENT_EVENT_ABI, provider);
+    const [payer, token, amount, paidAt, paid, refunded] = await contract.getOrder(orderCode);
+    return {
+      deployed: true,
+      payer: String(payer).toLowerCase(),
+      token: String(token).toLowerCase(),
+      amountUnits: amount.toString(),
+      paidAt: Number(paidAt),
+      paid: Boolean(paid),
+      refunded: Boolean(refunded),
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function verifyContractsDeployedOnRpc(rateDoc) {
+  const rpcUrl = getRpcUrlForRate(rateDoc);
+  if (!rpcUrl || !rateDoc?.tokenAddress || !rateDoc?.paymentContractAddress) {
+    return { ok: false, reason: "Chưa cấu hình đầy đủ RPC hoặc địa chỉ Smart Contract" };
+  }
+  try {
+    const provider = new ethers.JsonRpcProvider(rpcUrl);
+    const net = await provider.getNetwork();
+    if (Number(net.chainId) !== Number(rateDoc.networkId)) {
+      return {
+        ok: false,
+        reason: `Hardhat Node đang chạy Chain ID ${Number(net.chainId)}, không khớp với cấu hình Chain ID ${rateDoc.networkId}`,
+      };
+    }
+    const [tokenCode, paymentCode] = await Promise.all([
+      provider.getCode(rateDoc.tokenAddress),
+      provider.getCode(rateDoc.paymentContractAddress),
+    ]);
+    if (!tokenCode || tokenCode === "0x" || !paymentCode || paymentCode === "0x") {
+      return {
+        ok: false,
+        reason: "Smart Contract chưa được triển khai trên mạng Hardhat Local hiện tại",
+      };
+    }
+    return { ok: true };
+  } catch {
+    return {
+      ok: false,
+      reason: "Không thể kết nối tới Hardhat Local RPC (http://127.0.0.1:8545)",
+    };
+  }
 }
 
 async function verifyCertificateOnChain({ certCode, documentHash, rateDoc }) {
@@ -369,6 +469,8 @@ module.exports = {
   verifyWalletSignature,
   ensureDefaultExchangeRates,
   verifyPaymentTransaction,
+  getOnChainOrderState,
+  verifyContractsDeployedOnRpc,
   hashCertificateDocument,
   registerCertificateOnChain,
   verifyCertificateOnChain,

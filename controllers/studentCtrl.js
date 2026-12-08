@@ -1,3 +1,4 @@
+const { validCredential } = require("../utils/credentials");
 const Student = require("../models/studentModel.js");
 const Teacher = require("../models/teacherModel.js");
 const Session = require("../models/sessionModel.js");
@@ -7,6 +8,7 @@ const Review = require("../models/reviewModel.js");
 const Notification = require("../models/notificationModel.js");
 const Report = require("../models/reportModel.js");
 const { analyzeSurveyToTags, scoreTeacherForStudent } = require("../utils/matching.js");
+const { buildAppointmentSummary, isAcceptedStatus } = require("../utils/appointments.js");
 
 function normalizeStringArray(input) {
   if (Array.isArray(input)) {
@@ -54,21 +56,10 @@ const getStudentDashboardController = async (req, res) => {
       });
     }
 
-    const summary = {
-      total: appointments.length,
-      upcoming: appointments.filter(
-        (a) => a.status === "accepted" || a.status === "confirmed" || a.status === "pending"
-      ).length,
-      pending: appointments.filter((a) => a.status === "pending").length,
-      accepted: appointments.filter((a) => a.status === "accepted" || a.status === "confirmed")
-        .length,
-      completed: appointments.filter((a) => a.status === "completed").length,
-      cancelled: appointments.filter((a) => a.status === "cancelled").length,
-      rejected: appointments.filter((a) => a.status === "rejected").length,
-    };
+    const summary = buildAppointmentSummary(appointments);
 
     const upcomingAppointments = appointments
-      .filter((a) => a.status === "accepted" || a.status === "confirmed" || a.status === "pending")
+      .filter((a) => isAcceptedStatus(a.status) || a.status === "pending")
       .slice(0, 4);
 
     const recentActivities = [...appointments]
@@ -85,6 +76,7 @@ const getStudentDashboardController = async (req, res) => {
       }));
 
     const recommendedTeachers = teachers
+      .filter(t => (t.certificates || []).some(validCredential))
       .map((teacher) => {
         const match = scoreTeacherForStudent(teacher, student);
         return {
@@ -280,6 +272,7 @@ const submitStudentSurveyController = async (req, res) => {
       .lean();
 
     const rankedTeachers = teachers
+      .filter(t => (t.certificates || []).some(validCredential))
       .map((teacher) => ({
         id: teacher._id,
         name: teacher.name,
@@ -298,6 +291,7 @@ const submitStudentSurveyController = async (req, res) => {
         ratingCount: teacher.ratingCount || 0,
         ...scoreTeacherForStudent(teacher, student),
       }))
+      .filter(t => t.matchedTags.length > 0)
       .sort((a, b) => b.matchScore - a.matchScore || b.ratingAverage - a.ratingAverage);
 
     return res.status(200).send({

@@ -27,6 +27,7 @@ export default function DualPaymentModal({
   const [bankRef, setBankRef] = useState("");
   const [proofNote, setProofNote] = useState("");
   const [proofFileUrl, setProofFileUrl] = useState("");
+  const [walletRefreshKey, setWalletRefreshKey] = useState(0);
 
   useEffect(() => {
     if (!open) {
@@ -123,10 +124,34 @@ export default function DualPaymentModal({
   };
 
   const handlePayWithMetaMask = async () => {
+    if (busy) return;
+    if (!mmState?.address) {
+      toast.error("Vui lòng kết nối ví MetaMask trước khi thanh toán.");
+      return;
+    }
+    if (
+      linkedWallet?.status === "linked" &&
+      linkedWallet?.isVerified &&
+      linkedWallet.walletAddress !== mmState.address
+    ) {
+      toast.error(
+        `Ví MetaMask đang chọn (${mmState.address.slice(0, 6)}...${mmState.address.slice(-4)}) không khớp với ví đã liên kết tài khoản DA4.`
+      );
+      return;
+    }
+    if (order?.status === "paid") {
+      toast.error("Đơn hàng này đã được thanh toán thành công.");
+      return;
+    }
+
     setBusy(true);
+    let currentOrder = order;
     try {
-      let currentOrder = order;
-      if (!currentOrder || currentOrder.paymentMethod !== "metamask_token") {
+      if (
+        !currentOrder ||
+        currentOrder.paymentMethod !== "metamask_token" ||
+        ["failed", "expired", "cancelled"].includes(currentOrder.status)
+      ) {
         const createRes = await apiRequest("/api/v1/blockchain/orders", {
           method: "POST",
           body: JSON.stringify({
@@ -142,9 +167,17 @@ export default function DualPaymentModal({
         }
         currentOrder = createRes.data;
         setOrder(currentOrder);
+        toast("Kiểm tra tổng tiền đã khóa rồi nhấn thanh toán lần nữa.");
+        return;
       }
 
-      const { txHash, payer } = await executeOrderPaymentOnMetaMask(currentOrder, selectedRate);
+      const { txHash, payer } = await executeOrderPaymentOnMetaMask(
+        currentOrder,
+        selectedRate,
+        linkedWallet?.status === "linked" && linkedWallet?.isVerified
+          ? linkedWallet.walletAddress
+          : ""
+      );
       toast.success("Giao dịch đã gửi lên Blockchain, hệ thống đang xác minh...");
 
       const verifyRes = await apiRequest(
@@ -155,17 +188,30 @@ export default function DualPaymentModal({
         }
       );
 
-      if (verifyRes.success) {
+      setWalletRefreshKey((k) => k + 1);
+      if (verifyRes.success && verifyRes.data?.status === "paid") {
         setOrder(verifyRes.data);
         toast.success(verifyRes.message);
-        if (verifyRes.data?.status === "paid" && onSuccess) {
+        if (onSuccess) {
           onSuccess(verifyRes.data);
         }
+      } else if (verifyRes.success) {
+        setOrder(verifyRes.data);
+        toast(verifyRes.message || "Giao dịch đang chờ xác nhận trên Blockchain");
       } else {
         setOrder(verifyRes.data || currentOrder);
         toast.error(verifyRes.message || "Xác minh giao dịch chưa thành công");
       }
     } catch (err) {
+      if (err?.txHash && currentOrder?._id) {
+        await apiRequest(`/api/v1/blockchain/orders/${currentOrder._id}/verify-metamask`, {
+          method: "POST",
+          body: JSON.stringify({
+            txHash: err.txHash,
+            payerWalletAddress: mmState?.address || "",
+          }),
+        }).catch(() => {});
+      }
       toast.error(err.message);
     } finally {
       setBusy(false);
@@ -176,7 +222,13 @@ export default function DualPaymentModal({
     if (!selectedRate?.tokenAddress) return;
     setBusy(true);
     try {
-      await requestTestTokenFaucet(selectedRate.tokenAddress, selectedRate.decimals || 6, "500");
+      await requestTestTokenFaucet(
+        selectedRate.tokenAddress,
+        selectedRate.decimals || 6,
+        "500",
+        selectedRate
+      );
+      setWalletRefreshKey((k) => k + 1);
       toast.success(`Đã nhận 500 ${selectedRate.tokenSymbol} thử nghiệm vào ví!`);
     } catch (err) {
       toast.error(err.message);
@@ -186,7 +238,11 @@ export default function DualPaymentModal({
   };
 
   const rateVal = selectedRate?.vndPerToken || 25000;
-  const previewToken = amountVnd > 0 ? (amountVnd / rateVal).toFixed(2) : "0";
+  const base = order?.baseAmountVnd ?? (order ? order.amountVnd : Math.round(Number(amountVnd || 0)));
+  const bps = order ? (order.platformFeeBps ?? 0) : (config?.platformFeeBps ?? 0);
+  const fee = order ? (order.platformFeeVnd ?? 0) : Math.round(base * bps / 10000);
+  const total = order?.amountVnd ?? base + fee;
+  const previewToken = total > 0 ? (total / rateVal).toFixed(6) : "0";
   const bankInfo = config?.bankInfo || {};
   const qrUrl = order
     ? `https://img.vietqr.io/image/MB-${bankInfo.accountNumber || "0123456789"}-compact2.png?amount=${
@@ -216,6 +272,12 @@ export default function DualPaymentModal({
           </div>
         </div>
 
+        <div className="border rounded p-3 small">
+          <div>Học phí gốc: {base.toLocaleString("vi-VN")} đ</div>
+          <div>Phí nền tảng ({bps / 100}%): {fee.toLocaleString("vi-VN")} đ</div>
+          <strong>Tổng thanh toán: {total.toLocaleString("vi-VN")} đ</strong>
+          <div className="text-muted">{order ? "Giá đã khóa theo đơn hàng" : "Dự kiến, giá chính thức do máy chủ xác nhận"}</div>
+        </div>
         <div className="row g-2">
           <div className="col-6">
             <button
@@ -353,6 +415,7 @@ export default function DualPaymentModal({
               onWalletUpdated={setLinkedWallet}
               onAccountStateChange={setMmState}
               compact
+              refreshTrigger={walletRefreshKey}
             />
 
             <div className="border rounded-3 p-3 bg-light small">
@@ -390,6 +453,24 @@ export default function DualPaymentModal({
                   <span className="text-muted">Smart Contract nhận thanh toán: </span>
                   <code>{selectedRate?.paymentContractAddress || "Chưa triển khai"}</code>
                 </div>
+                {mmState && (
+                  <div className="col-12">
+                    <span className="text-muted">Số dư ví hiện tại: </span>
+                    <strong>{mmState.balanceEth} ETH</strong>
+                    {mmState.tokenBalance !== null && (
+                      <span
+                        className={`ms-2 fw-bold ${
+                          Number(mmState.tokenBalance) < Number(order?.tokenAmount || previewToken)
+                            ? "text-danger"
+                            : "text-success"
+                        }`}
+                      >
+                        · {Number(mmState.tokenBalance).toLocaleString("vi-VN")}{" "}
+                        {selectedRate?.tokenSymbol || "tUSDC"}
+                      </span>
+                    )}
+                  </div>
+                )}
                 {order && (
                   <>
                     <div className="col-6">
@@ -428,13 +509,18 @@ export default function DualPaymentModal({
 
                 <button
                   type="button"
-                  disabled={busy || !selectedRate?.paymentContractAddress}
+                  disabled={
+                    busy || !config ||
+                    !selectedRate?.paymentContractAddress ||
+                    !mmState?.address ||
+                    order?.status === "paid"
+                  }
                   className="btn btn-dark fw-semibold"
                   onClick={handlePayWithMetaMask}
                 >
                   {busy
                     ? "Đang xử lý & xác minh trên Blockchain..."
-                    : `Thanh toán ${order?.tokenAmount || previewToken} ${
+                    : !order ? "Tạo đơn và kiểm tra tổng tiền" : `Thanh toán ${order?.tokenAmount || previewToken} ${
                         selectedRate?.tokenSymbol || "tUSDC"
                       } bằng MetaMask`}
                 </button>

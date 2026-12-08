@@ -19,6 +19,11 @@ const {
   invalidateBadWordCache,
   ensureDefaultBadWords,
 } = require("../utils/profanityFilter.js");
+const {
+  buildStatusFilter,
+  buildDateFilter,
+  syncCompletedSessionToLearningRecord,
+} = require("../utils/appointments.js");
 
 async function logAdminAction(req, action, targetType, targetId, detail = "") {
   try {
@@ -723,11 +728,13 @@ const getAppointmentsController = async (req, res) => {
     const teacherId = String(req.query.teacherId || "").trim();
 
     const filter = {};
-    if (status !== "all") {
-      filter.status = status;
+    const statusFilter = buildStatusFilter(status);
+    if (statusFilter) {
+      filter.status = statusFilter;
     }
-    if (date) {
-      filter.scheduleDateTime = { $regex: `^${date}` };
+    const dateFilter = buildDateFilter(date);
+    if (dateFilter) {
+      filter.$and = [dateFilter];
     }
     if (studentId) {
       filter.studentID = studentId;
@@ -821,7 +828,13 @@ const updateAppointmentStatusController = async (req, res) => {
     }
 
     const updated = await Session.findById(req.params.id);
-    if(updated){updated.status=status;await updated.save();}
+    if (updated) {
+      updated.status = status;
+      await updated.save();
+      if (status === "completed") {
+        await syncCompletedSessionToLearningRecord(updated);
+      }
+    }
     if (!updated) {
       return res.status(404).send({
         success: false,

@@ -37,6 +37,9 @@ const paymentOrderSchema = new mongoose.Schema(
       enum: ["vnd_bank", "vnd_vietqr", "metamask_token"],
       required: true,
     },
+    baseAmountVnd: { type: Number, min: 0 },
+    platformFeeVnd: { type: Number, min: 0 },
+    platformFeeBps: { type: Number, min: 0, max: 500 },
     amountVnd: {
       type: Number,
       required: true,

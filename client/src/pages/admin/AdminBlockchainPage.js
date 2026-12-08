@@ -1,3 +1,4 @@
+import PlatformRevenue from "./PlatformRevenue";
 import React, { useEffect, useState } from "react";
 import { Modal, Tabs, Tag } from "antd";
 import dayjs from "dayjs";
@@ -18,7 +19,7 @@ export default function AdminBlockchainPage() {
     tokenAddress: "",
     vndPerToken: 25000,
     networkId: 31337,
-    networkName: "Hardhat Localhost (Testnet)",
+    networkName: "Hardhat Localhost (31337)",
     rpcUrl: "http://127.0.0.1:8545",
     explorerUrl: "",
     paymentContractAddress: "",
@@ -227,6 +228,7 @@ export default function AdminBlockchainPage() {
         <div className="panel-card">
           <Tabs
             items={[
+              {key:"platform-revenue",label:"Doanh thu nền tảng",children:<PlatformRevenue />},
               {
                 key: "orders",
                 label: `Đơn hàng (${overview.orders.length})`,

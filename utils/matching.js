@@ -8,6 +8,14 @@ function normalizeText(value) {
     .trim();
 }
 
+function matchesTeacherTag(teacher, value) {
+  const query = normalizeText(value);
+  if (!query) return false;
+  return [...(teacher.tags || []), ...(teacher.subjects || []), teacher.speciality]
+    .map(normalizeText)
+    .some(t => t && (t === query || t.includes(query) || query.includes(t)));
+}
+
 function tokenizeKeywords(values) {
   const result = [];
   for (const item of values) {
@@ -205,6 +213,7 @@ function scoreTeacherForStudent(teacher, student) {
 }
 
 module.exports = {
+  matchesTeacherTag,
   normalizeText,
   analyzeSurveyToTags,
   scoreTeacherForStudent,

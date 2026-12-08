@@ -6,6 +6,11 @@ const Admin = require("../models/adminModel.js");
 const Tag = require("../models/tagModel.js");
 const Review = require("../models/reviewModel.js");
 const Notification = require("../models/notificationModel.js");
+const {
+  buildStatusFilter,
+  buildDateFilter,
+  syncCompletedSessionToLearningRecord,
+} = require("../utils/appointments.js");
 
 function isValidFacebookUrl(url) {
   if (!url) return true;
@@ -253,11 +258,13 @@ const getTeacherAppointmentsController = async (req, res) => {
     const skip = (page - 1) * limit;
 
     const filter = { teacherID: teacherId };
-    if (status !== "all") {
-      filter.status = status;
+    const statusFilter = buildStatusFilter(status);
+    if (statusFilter) {
+      filter.status = statusFilter;
     }
-    if (date) {
-      filter.scheduleDateTime = { $regex: `^${date}` };
+    const dateFilter = buildDateFilter(date);
+    if (dateFilter) {
+      filter.$and = [...(filter.$and || []), dateFilter];
     }
     if (search) {
       const matchedStudents = await Student.find({
@@ -268,9 +275,14 @@ const getTeacherAppointmentsController = async (req, res) => {
       })
         .select("_id")
         .lean();
-      filter.$or = [
-        { studentID: { $in: matchedStudents.map((s) => s._id) } },
-        { subject: { $regex: search, $options: "i" } },
+      filter.$and = [
+        ...(filter.$and || []),
+        {
+          $or: [
+            { studentID: { $in: matchedStudents.map((s) => s._id) } },
+            { subject: { $regex: search, $options: "i" } },
+          ],
+        },
       ];
     }
 
@@ -353,6 +365,9 @@ const updateTeacherAppointmentStatusController = async (req, res) => {
       changedAt: new Date(),
     });
     await appointment.save();
+    if (normalizedStatus === "completed") {
+      await syncCompletedSessionToLearningRecord(appointment);
+    }
 
     const statusMessages = {
       accepted: {

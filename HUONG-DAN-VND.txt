@@ -1,0 +1,10 @@
+GIAI DOAN 1 - TutorBank va duyet nap tien
+Sao luu server.js va client/src/App.js truoc khi chen.
+Giai nen vao thu muc DOAN4-FINAL. Khoi dong lai backend va frontend, giu Hardhat.
+Sinh vien: http://localhost:3000/vnd-wallet
+Admin: http://localhost:3000/admin/vnd-wallet
+Moi sinh vien co 10 trieu trong TutorBank, vi ban dau 0.
+Chuyen khoan 500000, admin duyet, kiem tra vi tang 500000.
+Tu choi thi hoan ve TutorBank. Duyet lai khong duoc.
+Chua tich hop thanh toan khoa hoc/lich hen, hoan tien hoc phi, rut tien, menu.
+Chua chay kiem thu MongoDB thuc te. Chi dung moi truong demo.

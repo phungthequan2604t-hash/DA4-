@@ -13,6 +13,7 @@ const Material = require("../models/learningMaterialModel");
 const Ticket = require("../models/supportTicketModel");
 const Payment = require("../models/paymentOrderModel");
 const { saveBase64Upload } = require("../utils/upload");
+const { syncCompletedSessionToLearningRecord } = require("../utils/appointments");
 const router = express.Router();
 router.use(auth);
 const fail = (res, status, message) => res.status(status).json({ success: false, message });
@@ -60,6 +61,7 @@ router.post("/sessions/:id/attendance", async (req, res) => {
   if (s.status === "completed") {
     s.statusHistory.push({ status: "completed", changedByRole: req.user.role, changedById: req.user.id, reason: "Two-sided attendance confirmation", changedAt: now });
     await s.save();
+    await syncCompletedSessionToLearningRecord(s);
     if (!s.isTrial) {
       const pkg = await Package.findOneAndUpdate({ studentId: s.studentID, teacherId: s.teacherID, status: "active", remainingLessons: { $gt: 0 }, "usage.sessionId": { $ne: s._id } }, { $inc: { remainingLessons: -1 }, $push: { usage: { sessionId: s._id, usedAt: now } } }, { new: true });
       if (pkg && pkg.remainingLessons === 0) { pkg.status = "exhausted"; await pkg.save(); }
@@ -71,7 +73,24 @@ router.post("/sessions/:id/attendance", async (req, res) => {
 router.post("/sessions/:id/report", async (req, res) => {
   const s = await Session.findById(req.params.id); if (!s || String(s.teacherID) !== req.user.id) return fail(res, 404, "Không tìm thấy buổi học");
   if (s.status !== "completed" || !s.studentConfirmedComplete || !s.teacherConfirmedComplete) return fail(res, 409, "Chỉ tạo báo cáo sau khi hai bên xác nhận hoàn thành");
-  const record = await Record.create({ studentId: s.studentID, teacherId: s.teacherID, sessionId: s._id, type: "report", title: String(req.body.title || `Báo cáo buổi học ${s.date}`).slice(0, 160), description: String(req.body.description || "").slice(0, 5000), teacherComment: String(req.body.teacherComment || "").slice(0, 2000), tags: Array.isArray(req.body.tags) ? req.body.tags.slice(0, 20) : [] });
+  const record = await Record.findOneAndUpdate(
+    { sessionId: s._id, type: "report" },
+    {
+      $set: {
+        studentId: s.studentID,
+        teacherId: s.teacherID,
+        sessionId: s._id,
+        type: "report",
+        title: String(req.body.title || `Báo cáo buổi học ${s.date}`).slice(0, 160),
+        description: String(req.body.description || "").slice(0, 5000),
+        teacherComment: String(req.body.teacherComment || "").slice(0, 2000),
+        tags: Array.isArray(req.body.tags) ? req.body.tags.slice(0, 20) : [],
+        status: "completed",
+        completedAt: s.attendance?.endedAt || new Date(),
+      },
+    },
+    { upsert: true, new: true, setDefaultsOnInsert: true }
+  );
   s.lessonNotes = String(req.body.notes || "").slice(0, 5000); s.learningRecordCreated = true; await s.save(); return res.status(201).json({ success: true, data: record });
 });
 router.post("/sessions/:id/trial-review", async (req, res) => {
@@ -86,7 +105,7 @@ router.post("/sessions/:id/trial-review", async (req, res) => {
 
 router.get("/progress", async (req, res) => {
   if (req.user.role !== "student") return fail(res, 403, "Chỉ sinh viên xem được tiến độ cá nhân");
-  const studentId = req.user.id; const [records, sessions] = await Promise.all([Record.find({ studentId }).sort({ createdAt: -1 }).limit(300).lean(), Session.find({ studentID: studentId, status: "completed" }).select("date subject scheduleDateTime teacherID status").sort({ scheduleDateTime: 1 }).lean()]);
+  const studentId = req.user.id; const [records, sessions] = await Promise.all([Record.find({ studentId }).populate("teacherId", "name email speciality").sort({ createdAt: -1 }).limit(300).lean(), Session.find({ studentID: studentId, status: "completed" }).populate("teacherID", "name email speciality avatar").select("date startTime endTime subject scheduleDateTime teacherID status durationMinutes teachingMode lessonNotes learningRecordCreated isTrial studentConfirmedComplete teacherConfirmedComplete updatedAt").sort({ scheduleDateTime: -1 }).lean()]);
   return res.json({ success: true, data: { records, completedSessions: sessions, summary: { assignments: records.filter(x => x.type === "assignment").length, completedAssignments: records.filter(x => x.type === "assignment" && x.status === "completed").length, scores: records.filter(x => x.type === "grade" || x.score != null).map(x => ({ date: x.createdAt, score: x.score, title: x.title })) } } });
 });
 

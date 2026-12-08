@@ -115,4 +115,6 @@ router.patch("/earnings/:id/resolve-dispute", authMiddleware, adminAuth, resolve
 router.post("/payouts", authMiddleware, adminAuth, createAndPayTutorPayoutAdminController);
 
 router.get("/teachers/:teacherId/credentials/:id/file", authMiddleware, adminAuth, require("../controllers/credentialCtrl").file);
+router.get("/platform-revenue", authMiddleware, adminAuth, require("../controllers/platformFeeCtrl").overview);
+router.put("/platform-fee", authMiddleware, adminAuth, require("../controllers/platformFeeCtrl").update);
 module.exports = router;

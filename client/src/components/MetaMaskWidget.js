@@ -33,6 +33,7 @@ export default function MetaMaskWidget({
   onWalletUpdated,
   onAccountStateChange,
   compact = false,
+  refreshTrigger = 0,
 }) {
   const [mmState, setMmState] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -61,7 +62,7 @@ export default function MetaMaskWidget({
       window.ethereum.removeListener("chainChanged", handleChainChanged);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rateDoc?.tokenAddress, rateDoc?.networkId]);
+  }, [rateDoc?.tokenAddress, rateDoc?.networkId, refreshTrigger]);
 
   const handleConnect = async () => {
     setBusy(true);

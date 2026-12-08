@@ -24,6 +24,7 @@ const STATUS_TABS = [
 
 const UserAppointment = () => {
   const [appointments, setAppointments] = useState([]);
+  const [serverSummary, setServerSummary] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState("all");
   const [dateFilter, setDateFilter] = useState("");
@@ -60,8 +61,18 @@ const UserAppointment = () => {
   const fetchAppointments = async () => {
     setIsLoading(true);
     try {
-      const data = await apiRequest("/api/v1/user/appointments");
-      setAppointments(Array.isArray(data) ? data : []);
+      const res = await apiRequest("/api/v1/user/appointments");
+      if (Array.isArray(res)) {
+        setAppointments(res);
+        setServerSummary(null);
+      } else if (res.success && res.data) {
+        setAppointments(Array.isArray(res.data.items) ? res.data.items : []);
+        setServerSummary(res.data.summary || null);
+      } else {
+        setAppointments([]);
+        setServerSummary(null);
+        if (res.message) toast.error(res.message);
+      }
     } catch (error) {
       toast.error("Không thể tải danh sách lịch hẹn");
     } finally {
@@ -75,13 +86,25 @@ const UserAppointment = () => {
 
   const filteredAppointments = useMemo(() => {
     return appointments.filter((app) => {
-      if (statusFilter !== "all" && app.status !== statusFilter) return false;
-      if (dateFilter && !String(app.scheduleDateTime || "").startsWith(dateFilter)) return false;
+      if (statusFilter !== "all") {
+        if (statusFilter === "accepted") {
+          if (app.status !== "accepted" && app.status !== "confirmed") return false;
+        } else if (app.status !== statusFilter) {
+          return false;
+        }
+      }
+      if (dateFilter) {
+        const appDate = app.date || String(app.scheduleDateTime || "").slice(0, 10);
+        if (appDate !== dateFilter && !String(app.scheduleDateTime || "").startsWith(dateFilter)) {
+          return false;
+        }
+      }
       if (search.trim()) {
         const kw = search.trim().toLowerCase();
         const teacherName = String(app.teacherID?.name || "").toLowerCase();
+        const speciality = String(app.teacherID?.speciality || "").toLowerCase();
         const subject = String(app.subject || "").toLowerCase();
-        if (!teacherName.includes(kw) && !subject.includes(kw)) return false;
+        if (!teacherName.includes(kw) && !subject.includes(kw) && !speciality.includes(kw)) return false;
       }
       return true;
     });
@@ -219,7 +242,9 @@ const UserAppointment = () => {
 
   const getSessionVnd = (app) => {
     if (app?.priceVnd > 0) return app.priceVnd;
-    const raw = Number(app?.teacherID?.hourlyRate || 0);
+    const unit = Number(app?.payRatePerPeriod || app?.teacherID?.hourlyRate || 0);
+    const periods = Math.max(1, Number(app?.payPeriods || 1));
+    const raw = unit * periods;
     return raw >= 10000 ? raw : raw * 1000;
   };
 
@@ -229,8 +254,12 @@ const UserAppointment = () => {
         <div className="d-flex flex-wrap gap-2 mb-3">
           {STATUS_TABS.map((tab) => {
             const count =
-              tab.key === "all"
+              serverSummary && typeof serverSummary[tab.key === "all" ? "total" : tab.key] === "number"
+                ? serverSummary[tab.key === "all" ? "total" : tab.key]
+                : tab.key === "all"
                 ? appointments.length
+                : tab.key === "accepted"
+                ? appointments.filter((a) => a.status === "accepted" || a.status === "confirmed").length
                 : appointments.filter((a) => a.status === tab.key).length;
             return (
               <button
@@ -282,6 +311,7 @@ const UserAppointment = () => {
                 setSearch("");
                 setDateFilter("");
                 setStatusFilter("all");
+                setPage(1);
               }}
             >
               Đặt lại
@@ -396,7 +426,7 @@ const UserAppointment = () => {
                                     Thanh toán
                                   </button>
                                 )}
-                              {app.status === "accepted" && (
+                              {(app.status === "accepted" || app.status === "confirmed") && (
                                 <>
                                   {!app.studentConfirmedComplete && (
                                     <button
@@ -433,7 +463,7 @@ const UserAppointment = () => {
                                   </button>
                                 </>
                               )}
-                              {["pending", "accepted"].includes(app.status) && (
+                              {["pending", "accepted", "confirmed"].includes(app.status) && (
                                 <button
                                   type="button"
                                   className="btn btn-sm btn-outline-danger"

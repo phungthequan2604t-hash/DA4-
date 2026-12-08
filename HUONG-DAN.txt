@@ -1,0 +1,1 @@
+Sao luu 3 file truoc khi ghi de. Giai nen vao DOAN4-FINAL. Khoi dong lai backend, giu Hardhat. Kiem tra khao sat va tim tag co dau/khong dau. Chua sua dang ky, vi VND hay dat lich. Chua test MongoDB/React thuc te.
