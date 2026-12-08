@@ -1,4 +1,4 @@
-const {validCredential, publicCredential} = require("../utils/credentials");
+const { validCredential, publicCredential } = require("../utils/credentials");
 const Teacher = require("../models/teacherModel.js");
 const Session = require("../models/sessionModel.js");
 const Student = require("../models/studentModel.js");
@@ -38,9 +38,9 @@ function normalizeStringArray(input) {
 
 const mongoose = require('mongoose');
 const RoomBooking = require('../models/roomBookingModel');
-const {rooms,normalize} = require('../utils/periods');
-async function roomList(req,res){try{const {date,fromPeriod,toPeriod}=req.query;const s=normalize({date,fromPeriod,toPeriod,room:rooms[0]});const q=String(req.query.q||'').toUpperCase();const matches=rooms.filter(r=>r.includes(q));const page=Math.min(Math.max(1,Number.parseInt(req.query.page)||1),Math.max(1,Math.ceil(matches.length/6)));const occupied=await RoomBooking.find({date:s.date,period:{$gte:s.fromPeriod,$lte:s.toPeriod}}).lean();const busy=new Set(occupied.map(x=>x.room));res.json({success:true,data:{rooms:matches.slice((page-1)*6,page*6).map(room=>({room,busy:busy.has(room)})),total:matches.length,page,free:rooms.filter(r=>!busy.has(r)).length,count:rooms.length}});}catch(e){res.status(400).json({success:false,message:e.message});}}
-exports.roomList=roomList;
+const { rooms, normalize } = require('../utils/periods');
+async function roomList(req, res) { try { const { date, fromPeriod, toPeriod } = req.query; const s = normalize({ date, fromPeriod, toPeriod, room: rooms[0] }); const q = String(req.query.q || '').toUpperCase(); const matches = rooms.filter(r => r.includes(q)); const page = Math.min(Math.max(1, Number.parseInt(req.query.page) || 1), Math.max(1, Math.ceil(matches.length / 6))); const occupied = await RoomBooking.find({ date: s.date, period: { $gte: s.fromPeriod, $lte: s.toPeriod } }).lean(); const busy = new Set(occupied.map(x => x.room)); res.json({ success: true, data: { rooms: matches.slice((page - 1) * 6, page * 6).map(room => ({ room, busy: busy.has(room) })), total: matches.length, page, free: rooms.filter(r => !busy.has(r)).length, count: rooms.length } }); } catch (e) { res.status(400).json({ success: false, message: e.message }); } }
+exports.roomList = roomList;
 function normalizeAvailability(slots) {
   if (!Array.isArray(slots)) return [];
   return slots
@@ -204,19 +204,19 @@ const updateTeacherProfileController = async (req, res) => {
     }
     if (bio !== undefined) teacher.bio = String(bio).trim();
     if (availability !== undefined) {
-      if (!Array.isArray(availability)) return res.status(400).json({success:false,message:'Lịch không hợp lệ'});
-      const old=teacher.availability.map(s=>s.toObject());
+      if (!Array.isArray(availability)) return res.status(400).json({ success: false, message: 'Lịch không hợp lệ' });
+      const old = teacher.availability.map(s => s.toObject());
       let next;
-      try {next=availability.map(s=>s.date?normalize(s,false):old.find(o=>!o.date&&o.dayOfWeek===s.dayOfWeek&&o.startTime===s.startTime&&o.endTime===s.endTime)).filter(Boolean);} catch(e){return res.status(400).json({success:false,message:e.message});}
-      const keys=new Set();const docs=[];
-      for(const s of next.filter(s=>s.date)){
-        if(!old.some(o=>o.date===s.date&&o.fromPeriod===s.fromPeriod&&o.toPeriod===s.toPeriod)&&new Date(`${s.date}T${s.startTime}:00+07:00`)<=new Date())return res.status(400).json({success:false,message:'Không thể mở lịch trong quá khứ'});
-        for(let i=s.fromPeriod;i<=s.toPeriod;i++){const key=`${s.date}:${i}`;if(keys.has(key))return res.status(409).json({success:false,message:'Trùng lịch gia sư'});keys.add(key);docs.push({_id:`${s.room}:${key}`,teacherID:teacher._id,room:s.room,date:s.date,period:i});}
+      try { next = availability.map(s => s.date ? normalize(s, false) : old.find(o => !o.date && o.dayOfWeek === s.dayOfWeek && o.startTime === s.startTime && o.endTime === s.endTime)).filter(Boolean); } catch (e) { return res.status(400).json({ success: false, message: e.message }); }
+      const keys = new Set(); const docs = [];
+      for (const s of next.filter(s => s.date)) {
+        if (!old.some(o => o.date === s.date && o.fromPeriod === s.fromPeriod && o.toPeriod === s.toPeriod) && new Date(`${s.date}T${s.startTime}:00+07:00`) <= new Date()) return res.status(400).json({ success: false, message: 'Không thể mở lịch trong quá khứ' });
+        for (let i = s.fromPeriod; i <= s.toPeriod; i++) { const key = `${s.date}:${i}`; if (keys.has(key)) return res.status(409).json({ success: false, message: 'Trùng lịch gia sư' }); keys.add(key); docs.push({ _id: `${s.room}:${key}`, teacherID: teacher._id, room: s.room, date: s.date, period: i }); }
       }
-      const active=await Session.find({teacherID:teacher._id,status:{$in:['pending','accepted','confirmed']}}).lean();
-      for(const a of active){const date=a.date||String(a.scheduleDateTime).split('T')[0];const start=a.startTime||String(a.scheduleDateTime).split('T')[1]?.slice(0,5);const end=a.endTime||start;const prior=old.find(s=>s.date===date&&s.startTime<=start&&s.endTime>=end);if(prior&&!next.some(s=>s.date===date&&s.startTime<=start&&s.endTime>=end))return res.status(409).json({success:false,message:'Không thể xóa hoặc đổi phòng của lịch đã có học viên'});}
-      teacher.availability=next;
-      teacher.$locals.roomDocs=docs;
+      const active = await Session.find({ teacherID: teacher._id, status: { $in: ['pending', 'accepted', 'confirmed'] } }).lean();
+      for (const a of active) { const date = a.date || String(a.scheduleDateTime).split('T')[0]; const start = a.startTime || String(a.scheduleDateTime).split('T')[1]?.slice(0, 5); const end = a.endTime || start; const prior = old.find(s => s.date === date && s.startTime <= start && s.endTime >= end); if (prior && !next.some(s => s.date === date && s.startTime <= start && s.endTime >= end)) return res.status(409).json({ success: false, message: 'Không thể xóa hoặc đổi phòng của lịch đã có học viên' }); }
+      teacher.availability = next;
+      teacher.$locals.roomDocs = docs;
     }
     if (tags !== undefined) {
       const requestedTags = normalizeStringArray(tags);
@@ -229,7 +229,7 @@ const updateTeacherProfileController = async (req, res) => {
       }
     }
 
-    if(availability!==undefined){const tx=await mongoose.startSession();try{await tx.withTransaction(async()=>{await RoomBooking.deleteMany({teacherID:teacher._id,courseID:{$exists:false}}).session(tx);await teacher.save({session:tx});});}catch(e){if(e.code===11000)return res.status(409).json({success:false,message:'Phòng đã được gia sư khác đặt. Vui lòng chọn lại.'});throw e;}finally{await tx.endSession();}}else await teacher.save();
+    if (availability !== undefined) { const tx = await mongoose.startSession(); try { await tx.withTransaction(async () => { await RoomBooking.deleteMany({ teacherID: teacher._id, courseID: { $exists: false } }).session(tx); await teacher.save({ session: tx }); }); } catch (e) { if (e.code === 11000) return res.status(409).json({ success: false, message: 'Phòng đã được gia sư khác đặt. Vui lòng chọn lại.' }); throw e; } finally { await tx.endSession(); } } else await teacher.save();
 
     const safeTeacher = teacher.toObject();
     delete safeTeacher.password;
@@ -376,9 +376,8 @@ const updateTeacherAppointmentStatusController = async (req, res) => {
       },
       rejected: {
         title: "Lịch hẹn đã bị từ chối",
-        message: `Giảng viên ${teacherDoc.name || ""} đã từ chối lịch hẹn lúc ${appointment.scheduleDateTime}${
-          appointment.rejectReason ? `. Lý do: ${appointment.rejectReason}` : "."
-        }`,
+        message: `Giảng viên ${teacherDoc.name || ""} đã từ chối lịch hẹn lúc ${appointment.scheduleDateTime}${appointment.rejectReason ? `. Lý do: ${appointment.rejectReason}` : "."
+          }`,
       },
       completed: {
         title: "Buổi học đã hoàn thành",
@@ -767,4 +766,4 @@ module.exports = {
   createTeacherStudentReviewController,
 };
 
-module.exports.roomList=roomList;
+module.exports.roomList = roomList;
